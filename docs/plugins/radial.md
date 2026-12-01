@@ -1,7 +1,7 @@
 ---
 title: "Native plugin: radial"
 status: current
-version: 0.8.0
+version: 0.9.0
 last_updated: 2026-12-01
 last_verified: 2026-12-01
 source_refs: ["plugins/radial/", "plugins/kde/src/dbus.rs", "bins/detentd/src/bus.rs", "bins/detentd/src/bus/", "crates/engine/src/engine.rs", "crates/engine/src/engine/", "crates/config/src/native.rs", "config/detent.example.toml"]
@@ -39,10 +39,10 @@ Quotes are Logitech's:
 | Close | "Press Esc to close the Actions Ring." | Esc; also the centre ×, right click, click outside, pressing the panel again |
 | Keyboard | Tab / Shift+Tab rotate the highlight, Enter or Space select | same |
 | Haptics | "when navigating between the action bubbles" and "when you click on an action bubble" | waveform 4 on each bubble entered, 1 on select |
-| Folders | a bubble opens up to 9 more actions; "Esc will also return you to the main Actions Ring from within a folder" | `items = [...]`; Esc, the centre ← or right click go back |
+| Folders | a bubble opens up to 9 more actions; "Esc will also return you to the main Actions Ring from within a folder" | `items = [...]`; Esc, the centre ← or right click go back. Detent's own addition: `layout = "fan"` opens them as a fan outside the ring instead (see "Fan folders") |
 | Per-app rings | the ring follows the active app | `menus.<m>.apps.<app>` (needs the `app` context from `detent-kde`) |
 | Sizes | Small / Medium (default) / Large | `size = "small" \| "medium" \| "large"` or `radius` |
-| Adjustable items | hover + wheel or drag shows a slider pill to the right | `adjust = "kde.volume"`: a 270° dial around the bubble; hovered, the value shows in the bubble and a pill names the output; wheel ±2%, thumbwheel ±1%; the pill switches the output; see "Adjustable items" |
+| Adjustable items | hover + wheel or drag shows a slider pill to the right | `adjust = "kde.volume"`: a 270° dial around the bubble; hovered, the value shows in the bubble and a pill names the output; wheel ±2%, thumbwheel ±1%; the pill switches the output; see [radial-adjust.md](radial-adjust.md) |
 
 Detent doesn't ship or copy Logitech artwork; glyphs come from the user's icon theme
 (Breeze `-symbolic` icons on KDE) or the user's own files.
@@ -75,7 +75,8 @@ What the user does (both styles work at once; there is no mode setting):
 | click outside the ring | close |
 | Tab / Shift+Tab | highlight the next bubble clockwise / anticlockwise |
 | Enter / Space | select the highlighted bubble |
-| on an adjustable bubble (volume) | hover 120 ms: the dial opens; wheel / thumbwheel / ↑ ↓: change it; middle click: mute; click (or hold-release): pin; click its pill: choose the output, see "Adjustable items" |
+| on an adjustable bubble (volume) | hover 120 ms: the dial opens; wheel / thumbwheel / ↑ ↓: change it; middle click: mute; click (or hold-release): pin; click its pill: choose the output, see [radial-adjust.md](radial-adjust.md) |
+| on a fan folder | select it (click, Enter, trigger again, release the held trigger on it): its fan opens; holding the trigger, rest on it 250 ms: the fan springs open and the hold continues into it; see "Fan folders" |
 
 Logitech's pages don't say what clicking outside, right clicking or pressing the panel again
 do; Detent closes (outside) and treats right click like Esc, the usual popup behaviour.
@@ -130,14 +131,16 @@ chord closes it.
 ### Preview
 
 `detent-radial --preview [CONFIG] [--menu NAME] [--app APP] [--at X,Y[,OUTPUT[,W,H]]] [--folder N]
-[--highlight N [--pin [--fan]]] [--seconds S] [--backdrop "#rrggbb"] [--theme system|light|dark]
-[--warm-up]`
+[--highlight N [--pin] [--fan [--fan-highlight J]]] [--seconds S] [--backdrop "#rrggbb"]
+[--theme system|light|dark] [--warm-up]`
 runs the real ring (same state machine, window and input handling) from a config file
 (default `~/.config/detent/config.toml`) without the daemon: no lease, no haptics, and a
 selection prints what it would run. `--at` stands in for the `kde.cursor` reply (needed in a
 nested `kwin_wayland --virtual`, which has no pointer); `W,H` is the output's logical size. Adjustable items get a stand-in
 provider with three outputs (Speaker 42%, Headphones 25%, HDMI 1 80%); `--pin` pins the
-highlighted item's dial and `--fan` then opens its output fan. `--warm-up` starts like the
+highlighted item's dial and `--fan` then opens its output fan. Without `--pin`, `--fan`
+selects the highlighted item, which on a fan folder opens its fan (`--highlight 2 --fan`);
+`--fan-highlight J` then highlights fan bubble J (either fan). `--warm-up` starts like the
 plugin (1×1 warm-up surface first, the ring 2.5 s later) to reproduce problems on its window
 path; with `WAYLAND_DEBUG=1` it traces the protocol.
 
@@ -213,99 +216,61 @@ Action (exactly one):
 | `open = "https://…"` / `"~/Documents"` | URL, file or folder with the default handler (`xdg-open`) |
 | `steps = [{ keys = "Ctrl+A" }, { delay_ms = 30 }, { keys = "Ctrl+C" }]` | macro: steps in order (any non-folder action, plus `delay_ms` ≤ 10 s) |
 | `items = [...]` | folder of 1–9 items (folders don't nest) |
-| `adjust = "kde.volume"` (+ `step`, `fine_step`, `max`, `invert_fine`) | an adjustable value, see below (one per ring) |
+| `items = [...]`, `layout = "fan"` (+ `fan_size`) | fan folder of 1–8 items, see "Fan folders" |
+| `adjust = "kde.volume"` (+ `step`, `fine_step`, `max`, `invert_fine`) | an adjustable value, see [radial-adjust.md](radial-adjust.md) (one per ring) |
 
-## Adjustable items
+## Fan folders
 
 ```toml
-{ label = "Volume", adjust = "kde.volume", step = 2, fine_step = 1 }
+{ label = "Media", icon = "folder-music", layout = "fan", fan_size = "full", items = [ ... ] }
 ```
+
+Design: Nexus page `pag_90BLOAlfcFUW` (version 2, approved 2026-12-01 with the two sizes).
+Selecting a fan folder opens its items as a **fan**: bubbles on an arc just outside the
+ring, centred on the folder's button and growing out of it. The ring stays; its other
+glyphs go faint, the button keeps the accent, the centre shows ←. It is the volume's output
+fan ([radial-adjust.md](radial-adjust.md), "Switching the output") with a folder's items:
+the same state, geometry, motion, haptics and keys (`state/fan.rs`, `view/fan.rs`).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `adjust` | | the provider, `plugin.name` (`kde.volume`) |
-| `step` | `2` | percent per main-wheel notch (1–25) |
-| `fine_step` | `1` | percent per thumbwheel step (1–25) |
-| `max` | `100` | upper limit (up to 150, like Plasma's "raise maximum volume") |
-| `invert_fine` | `false` | flip the thumbwheel direction |
+| `layout` | `"ring"` | `ring`: the folder replaces the ring; `fan`: it opens as a fan |
+| `fan_size` | `"small"` | `small`: 0.78 × a ring bubble (the output fan's); `full`: the ring's own size |
 
-What the user sees and does:
+Fan items are ordinary items (`keys`, `exec`, `app`, `open`, `action`, `steps`; `icon`,
+`image`, `text`, `color`, `accent`, default icons, favicons). Errors: more than 8 items
+("use layout = "ring" for up to 9"), an `adjust` item, a folder inside, `layout` /
+`fan_size` on an item that isn't a folder, `fan_size` on a ring folder, unknown values.
 
-The look is design P-A, "the bubble is the dial" (Nexus pages `pag_CYTi6XEBnNvp` and
-`pag_zuxlNpXnwxa4`, chosen 2026-11-24): one scale, no card.
+Decisions (2026-12-01):
 
-- When the ring opens, the plugin asks the provider for the value and its targets. A
-  **dial** hugs the bubble: a 270° arc open at the bottom like a knob, 0 at 7:30 and the
-  maximum at 4:30. At rest it is grey; it takes the accent while the bubble is highlighted,
-  pinned or its fan is open. Muted: faint, and the bubble shows the muted speaker glyph.
-- **Hover the bubble for 120 ms** (or scroll on it, or click it): the dial opens. The
-  bubble shows the **value as a number** instead of its glyph, **ticks** appear every 10 of
-  the maximum (where the mouse gives a haptic tick; above 100 a bright mark sits at 100), and
-  a **pill** outside the ring (above a bubble at 12 o'clock, beside one at 3 or 9) names
-  what is adjusted: the output's short name, `Muted · ` first when muted, a pin glyph when
-  pinned, a chevron when there are outputs to switch to. Hovering the pill counts as
-  hovering the bubble. The other bubbles stay as they are.
-- **Wheel** (vertical axis) changes by `step` per notch, up = louder; the **thumbwheel**
-  (horizontal axis) by `fine_step`; **↑ / ↓** keys like the wheel. High-resolution wheels
-  report fractions of a notch; they add up to whole notches (one step per notch, not faster).
-- **Haptics:** a tick (waveform 4) each time the value reaches or crosses a 10% mark, a firm
-  pulse (waveform 1) on reaching 0% or the maximum; nothing when pushing past it.
-- **Middle click** on the bubble or pill mutes / unmutes; scrolling up while muted unmutes
-  (as in Plasma's applet).
-- **Selecting** it (click, Enter, hold-release) runs nothing and doesn't close the ring: it
-  **pins** the dial. Pinned, the highlight stays on it and the wheel adjusts wherever the
-  cursor is; select it again to unpin. Tab unpins too, unless there are outputs to switch
-  to: then Tab opens the fan.
-- Leaving an unpinned bubble closes the dial 300 ms later (coming back in time keeps it).
-- Pressing the thumb panel again with the volume highlighted closes the ring (there is
-  nothing to run). Esc, right click, the centre and a click outside close as usual.
-- No answer within 1 s, or an error: the dial shows only its track and the pill says
-  "Volume unavailable · <reason>"; the wheel does nothing, everything else works.
+- **At most 8 items**, the output fan's limit. Small: radius 144.5 px at medium size, 18.7°
+  per bubble, 131° for 8; full: 150 px, 22.3°, 156°: under half the ring either way.
+- **Collisions:** the fan sits 18 px outside the ring (clears the volume dial's ticks), so it
+  never touches a ring bubble. Opening it unpins and closes the volume dial, so the dial's
+  pill is never under it; only one fan is open at a time (a click on a ring bubble folds it).
+- **Screen edges:** a ring holding a fan keeps room for the largest one (bubbles and pill:
+  97 px small, 108 px full at medium size) and shifts just enough near an edge, as for the
+  volume. The fan always grows straight out of its button (owner's choice over turning the
+  arc away from the edge).
+- **Pill:** one pill outward of the arc's middle, like the output fan's: the folder's label,
+  or the highlighted item's at once. It moves further out (above / below when a screen
+  edge is in the way) until it clears every bubble. `labels = "never"` hides it; the ring's
+  own labels are hidden while a fan is open.
+- **Haptics:** 1 when the fan opens (a selection), 4 on each fan highlight, 1 on selecting.
 
-### Switching the output
-
-With two or more outputs the pill has a chevron. **Click it** (or Tab while pinned) and the
-**fan** opens: one small bubble per output (theme icon: speakers, headphones, display,
-sound card), on an arc just outside the ring, centred on the volume bubble and growing out
-of it (160 ms). The current output has an accent ring; the centre turns into ← and the
-ring's other glyphs go faint (the ring doesn't react while the fan is open). The fan's own
-pill uses the raw device names (the provider's `description`, e.g. "Core Ultra 200H/200V
-Series Processors HD Audio Speaker", up to 640 px wide): `<raw name> · current`, or the
-hovered output's raw name and level. The dial's pill keeps the short name (owner's choice,
-2026-11-24: on hover, the raw name tells outputs apart better than an alias).
-
-| Input while the fan is open | Effect |
+| Input while a fan folder is open | Effect |
 |---|---|
-| hover a fan bubble / wheel / Tab, Shift+Tab | highlight it (haptic tick); the wheel stops at the ends, Tab wraps; the first step starts at the current output |
-| click it, Enter, release the held trigger on it, press the trigger again | switch to it (select haptic): the fan folds, the dial shows the new output's level at once and its reply corrects it; the ring stays open |
-| the current output | just folds the fan |
-| Esc, right click, the centre ←, a ring bubble, the pill | fold the fan, nothing changes |
-| click outside everything | close the ring |
+| hover a fan bubble / wheel / Tab, Shift+Tab | highlight it (tick); the wheel stops at the ends, Tab wraps; the first Tab takes the first item, Shift+Tab the last |
+| click it, Enter / Space, release the held trigger on it, press the trigger again | run it and close the ring, like a ring item |
+| Esc, right click, the centre ←, the folder's own button, another ring bubble | fold the fan; nothing runs |
+| the trigger again with nothing highlighted, a click outside everything | close the ring |
+| hover the ring, middle click | nothing (the ring doesn't react under a fan) |
 
-Switching moves the audio that is already playing to the new output, including streams an
-app or mixer had pinned to one output (docs/plugins/kde.md, "Outputs"). One output only: no
-chevron, and the pill acts like its bubble (it pins). At most 8 outputs are shown.
-
-The wheels reach the overlay as ordinary `wl_pointer.axis` events: Detent never diverts the
-wheel or thumbwheel (`.agent/memory/facts/2026-11-23-kernel-coexistence.md`), so no lease
-and no daemon change are needed.
-
-**Provider contract** (any plugin can provide one): the radial plugin invokes
-`<adjust>.get { reply: "radial.level", seq, max }`,
-`<adjust>.set { percent, max, unmute, osd: false, reply, seq }` and
-`<adjust>.mute { reply, seq, max }`; the provider invokes `radial.level` with
-`{ source: "<adjust>", seq, percent, muted, max, label }` or `{ source, seq, error }`. Only the
-reply to the latest request is taken, so answers to superseded requests can't make the gauge
-jump back while scrolling. `detent-kde` provides `kde.volume` (docs/plugins/kde.md, "Volume").
-The value shown changes as soon as you scroll; the reply then sets the real one.
-
-Targets (optional; a provider without them simply never answers): the plugin invokes
-`<adjust>.targets { reply: "radial.targets", seq }` when the ring opens; the provider
-invokes `radial.targets` with `{ source, seq, targets: [{ id, name, description, icon,
-percent, muted, current }] }` (`id` a string, `name` short, `description` the full name,
-optional, `icon` a theme icon name) or `{ source, seq, error }`.
-Choosing one invokes `<adjust>.target { id, max, reply: "radial.level", seq }`, answered
-like `.get` for the new target. The reply's icons are resolved on the bus thread.
+**Hold:** released on the fan folder, the fan opens and the hold ends (pick by click, like a
+ring folder). Resting on it for 250 ms while the trigger is still held springs the fan open
+instead and the hold continues: release on a fan bubble to run it; released elsewhere the
+fan stays open for a click (owner's choice, 2026-12-01).
 
 ## Capabilities
 
@@ -359,7 +324,10 @@ and goes back into it. Arriving eases out, leaving eases in and is shorter.
 | Close (Esc, right click, outside, ×, trigger again) | bubbles slide in and shrink into the centre; the centre closes last | 120 ms, overlay gone at 160 ms |
 | Select | the chosen bubble travels into the centre, which flashes the accent and closes | 120 + 40 ms |
 | Folder / back | the old ring collapses (100 ms), the centre dips and swaps × ↔ ←, the new ring grows (160 ms) | 260 ms |
-| Fan dismissed | the output bubbles go back into the volume bubble | 100 ms |
+| Fan opens (outputs or a fan folder) | the bubbles grow out of their ring item (from 0.6× size, fading in); the pill follows | 160 ms ease-out (`animation_ms`) |
+| Fan folded (Esc, ←, its button, …) | the bubbles go back into their ring item | 100 ms ease-in |
+| Fan item selected | the chosen fan bubble travels into the centre, which flashes and closes; the rest of the fan folds into its item as the ring collapses | 120 + 40 ms |
+| Close with a fan open | the fan folds into its item while the ring collapses | 120 ms |
 
 While closing, the overlay takes no pointer input (empty input region; clicks reach the
 window below) and ignores keys. A layer surface can't give up keyboard focus while mapped
@@ -377,6 +345,9 @@ ring again while one is closing replaces it immediately.
   8 outputs aren't reachable (the design's "More" bubble isn't done).
 - Motion: the dial's arc retracting into its bubble when the dial closes (in the motion
   design) isn't done; the dial only shrinks with the ring on close.
+- Fan folders: not yet tried on the owner's mouse (the spring-open hold, its 250 ms and the
+  haptics are covered by tests and the preview only); a fan folder can't sit inside a ring
+  folder (folders don't nest); fans can't nest.
 - A theme change while the ring is open applies from the next opening.
 - The per-app ring only knows the focused app after the first focus change since the plugin
   started (context is published on change, not replayed).

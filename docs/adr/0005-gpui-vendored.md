@@ -3,7 +3,7 @@ title: "ADR 0005: GPUI for plugin UI (rev. 2: upstream layer-shell, no vendoring
 status: accepted
 version: 2.0.0
 last_updated: 2026-11-25
-last_verified: 2026-11-25
+last_verified: 2026-12-01
 source_refs: ["vendor/README.md", "plugins/radial/", "Cargo.toml"]
 owner: "@rfluid"
 tags: [adr, ui, gpui]

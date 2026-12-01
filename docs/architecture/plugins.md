@@ -3,7 +3,7 @@ title: Plugin model
 status: current
 version: 0.2.1
 last_updated: 2026-11-25
-last_verified: 2026-11-25
+last_verified: 2026-12-01
 source_refs: ["crates/bus/", "crates/plugin-sdk/", "crates/config/src/native.rs", "plugins/"]
 owner: "@rfluid"
 tags: [architecture, plugins]

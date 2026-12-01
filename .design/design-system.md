@@ -2,8 +2,8 @@
 title: Detent design system
 status: current
 version: 0.1.0
-last_updated: 2026-11-25
-last_verified: 2026-11-24
+last_updated: 2026-12-01
+last_verified: 2026-12-01
 source_refs: [".design/logo.md"]
 owner: "@rfluid"
 tags: [design, tokens]
@@ -64,4 +64,4 @@ Only where a token cannot reach: SVG files that must stand alone (everything in 
 
 ## Making a design artifact
 
-Design pages (logo options, UI mockups) are published as Nexus pages through the built-in `nexus` MCP server (`createPage`, `writePageVersion`), not from the CLI. Follow the rules in this file, check the page with `checkPage`, and link the page id from the doc that depends on it. The logo exploration is `pag_4DIihP3x76xy`. The radial menu's motion proposal (every transition moves toward the centre: close, select, folder, fan) is `pag_OkXg1xaVPSlQ`.
+Design pages (logo options, UI mockups) are published as Nexus pages through the built-in `nexus` MCP server (`createPage`, `writePageVersion`), not from the CLI. Follow the rules in this file, check the page with `checkPage`, and link the page id from the doc that depends on it. The logo exploration is `pag_4DIihP3x76xy`. The radial menu's motion proposal (every transition moves toward the centre: close, select, folder, fan) is `pag_OkXg1xaVPSlQ`. Fan folders (a folder opening as a fan outside the ring, small or full-size bubbles) are `pag_90BLOAlfcFUW`; its ring boards use the ring's shipped palette (`plugins/radial/src/menu/theme.rs`), not Nexus tokens, because they draw the ring itself.

@@ -3,7 +3,7 @@ title: Quickstart
 status: current
 version: 0.3.1
 last_updated: 2026-11-25
-last_verified: 2026-11-25
+last_verified: 2026-12-01
 source_refs: ["justfile", "packaging/", "scripts/install.sh", "scripts/uninstall.sh", "config/detent.example.toml", "bins/detentctl/src/", "bins/detent-tray/"]
 owner: "@rfluid"
 tags: [user, quickstart]
