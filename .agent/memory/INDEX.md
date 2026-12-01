@@ -59,3 +59,4 @@ One line per entry. Agents append after each task that produced new learning.
 
 - [2026-11-24-remap-pause-engine-view](patterns/2026-11-24-remap-pause-engine-view.md): pause remapping via `Shared::active` (data-plane view without bindings); swapping `Shared::config` would stop plugins
 - [2026-11-23-nested-kwin-screenshots](patterns/2026-11-23-nested-kwin-screenshots.md): screenshot overlays in `dbus-run-session kwin_wayland --virtual` + spectacle, isolated from the owner's session
+- [2026-12-01-compact-design-pages](patterns/2026-12-01-compact-design-pages.md): design pages go through one MCP call: static artboards + a small script drawing from the real geometry (530 KB inline → 28 KB); one filter id per board; `checkPage` may be unconfigured (503)
