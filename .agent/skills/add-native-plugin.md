@@ -3,7 +3,7 @@ title: Add a native plugin
 status: current
 version: 0.1.0
 last_updated: 2026-11-25
-last_verified: 2026-11-25
+last_verified: 2026-12-01
 source_refs: ["plugins/", "crates/config/src/native.rs", "crates/plugin-sdk/", "Cargo.toml"]
 owner: "@rfluid"
 tags: [skill, plugins]

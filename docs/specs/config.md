@@ -3,7 +3,7 @@ title: Configuration reference
 status: current
 version: 0.2.0
 last_updated: 2026-11-26
-last_verified: 2026-11-26
+last_verified: 2026-12-01
 source_refs: ["crates/config/", "config/detent.example.toml", "bins/detentd/src/config_watch.rs", "bins/detentd/src/persist.rs", "crates/update/src/settings.rs"]
 owner: "@rfluid"
 tags: [spec, config]

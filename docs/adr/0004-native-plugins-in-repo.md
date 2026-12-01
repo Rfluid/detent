@@ -3,7 +3,7 @@ title: "ADR 0004: Native plugins live in the repo and use the public bus"
 status: accepted
 version: 1.0.0
 last_updated: 2026-11-25
-last_verified: 2026-11-25
+last_verified: 2026-12-01
 source_refs: ["plugins/", "crates/config/src/native.rs"]
 owner: "@rfluid"
 tags: [adr, plugins]

@@ -3,7 +3,7 @@ title: Native plugins
 status: draft
 version: 0.1.0
 last_updated: 2026-11-23
-last_verified: 2026-11-23
+last_verified: 2026-12-01
 source_refs: ["plugins/", "crates/config/src/native.rs", "crates/plugin-sdk/"]
 owner: "@rfluid"
 tags: [plugins, native]
