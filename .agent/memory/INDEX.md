@@ -41,6 +41,7 @@ One line per entry. Agents append after each task that produced new learning.
 
 - [2026-11-25-thumbwheel-direction-by-link](facts/2026-11-25-thumbwheel-direction-by-link.md): natural = thumb down → left; needs 0x2150 invert on over Bluetooth, off through the Bolt receiver (owner-reported, evdev capture pending)
 - [2026-11-25-bolt-receiver](facts/2026-11-25-bolt-receiver.md): Bolt C548 on Linux 7.3 = hid-generic (no dj), HID++ on interface 2, MX4 at slot 2 (key B042:A204BE6C), pairing/name registers, 0x1D4B on power-on, transient EPIPE + spurious first error (retry)
+- [2026-12-01-gpui-img-sniffs-formats](facts/2026-12-01-gpui-img-sniffs-formats.md): GPUI 0.3.14 `img` sniffs the bytes (ICO, PNG, SVG, WebP… all decode, extension ignored); images are cached by path until restart
 
 ## lessons/
 

@@ -112,6 +112,17 @@ pub struct Item {
     /// Per-item overrides of the theme's bubble / accent fill.
     pub color: Option<u32>,
     pub accent: Option<u32>,
+    /// The web page whose favicon replaces the automatic icon (`open = "https://…"` with
+    /// no `icon` / `image` / `text` and no `favicon = false`). See `favicon.rs`.
+    pub favicon: Option<Favicon>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Favicon {
+    pub url: String,
+    /// `tint = true`: an SVG favicon is drawn as a single-colour glyph in the theme's icon
+    /// colour (for one-colour logos that vanish on the bubble, like GitHub's on dark).
+    pub tint: bool,
 }
 
 /// Bubble geometry in logical px.
@@ -171,6 +182,10 @@ pub struct Settings {
     /// Open animation length (0 = none).
     pub animation_ms: u32,
     pub menus: Vec<(String, Menu)>,
+    /// Web items show their site's favicon (`favicons = false`: the `globe` icon).
+    pub favicons: bool,
+    /// Pages whose favicon isn't cached (or is old): fetched in the background.
+    pub favicon_fetch: Vec<String>,
 }
 
 impl Default for Settings {
@@ -187,6 +202,8 @@ impl Default for Settings {
             dark: Colors::DARK,
             animation_ms: 160,
             menus: Vec::new(),
+            favicons: true,
+            favicon_fetch: Vec::new(),
         }
     }
 }

@@ -21,6 +21,8 @@ futures.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 serde_json.workspace = true
+# favicons of web items (already in the workspace for detent-update; rustls, blocking)
+ureq.workspace = true
 # `--preview` reads [plugins.radial] straight from a config file
 toml.workspace = true
 # the output under the cursor → GPUI display (GPUI's UUIDs are v5 of the output name)

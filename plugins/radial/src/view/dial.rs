@@ -373,6 +373,7 @@ impl MenuView {
                 action: ItemAction::Exec(String::new()),
                 color: None,
                 accent: None,
+                favicon: None,
             };
             let glyph = if hl { c.accent_icon } else { c.icon };
             let mut b = edged(
