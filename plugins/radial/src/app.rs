@@ -4,7 +4,8 @@
 
 use std::process::ExitCode;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use detent_plugin::{
@@ -18,7 +19,7 @@ use gpui::{App, QuitMode, WindowHandle};
 use crate::menu::{Settings, Step};
 use crate::state::{Effect, Input, Radial};
 use crate::view::MenuView;
-use crate::{preview, replies, state, view};
+use crate::{favicon, preview, replies, state, view};
 
 /// How long to wait for `kde.cursor` before showing without it (the overlay then centres
 /// on the compositor's pointer `enter` / first motion). The KWin round trip measures well
@@ -72,8 +73,9 @@ fn manifest() -> Manifest {
 
 pub enum Msg {
     Daemon(DaemonToPlugin),
-    /// `[plugins.radial]`, parsed (and icons resolved) on the bus thread.
-    Settings(Box<Settings>),
+    /// `[plugins.radial]`, parsed (and icons resolved) on the bus thread, with its
+    /// generation: favicons fetched later re-send the same generation; older ones are dropped.
+    Settings(Box<Settings>, u64),
     /// From the overlay or a timer.
     Input(Input),
     /// A step of a selected item, due now: `(action, params JSON)`.
@@ -81,21 +83,55 @@ pub enum Msg {
     Closed,
 }
 
+/// New settings: parse, send, and fetch missing favicons in the background (each round
+/// that caches some parses the same settings again, so the items pick them up).
+fn on_config(json: String, generation: &Arc<AtomicU64>, tx: &UnboundedSender<Msg>) -> bool {
+    let current = generation.fetch_add(1, Ordering::Relaxed) + 1;
+    let s = match Settings::parse(&json) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("detent-radial: bad [plugins.radial] settings: {e}");
+            return true;
+        }
+    };
+    let fetch = s.favicon_fetch.clone();
+    if tx
+        .unbounded_send(Msg::Settings(Box::new(s), current))
+        .is_err()
+    {
+        return false;
+    }
+    if !fetch.is_empty() {
+        let (g, g2) = (generation.clone(), generation.clone());
+        let (tx1, tx) = (tx.clone(), tx.clone());
+        favicon::spawn(
+            fetch,
+            move || g.load(Ordering::Relaxed) == current && !tx1.is_closed(),
+            move || {
+                if g2.load(Ordering::Relaxed) == current
+                    && let Ok(s) = Settings::parse(&json)
+                {
+                    let _ = tx.unbounded_send(Msg::Settings(Box::new(s), current));
+                }
+            },
+        );
+    }
+    true
+}
+
 /// Bus thread: blocking receive loop → GPUI channel.
 fn bus_thread(mut conn: detent_plugin::Connection, tx: UnboundedSender<Msg>) {
+    let generation = Arc::new(AtomicU64::new(0));
     loop {
         match conn.recv() {
             Ok(DaemonToPlugin::Ping { nonce }) => {
                 let _ = conn.send(&PluginToDaemon::Pong { nonce });
             }
-            Ok(DaemonToPlugin::Config { settings_json }) => match Settings::parse(&settings_json) {
-                Ok(s) => {
-                    if tx.unbounded_send(Msg::Settings(Box::new(s))).is_err() {
-                        return;
-                    }
+            Ok(DaemonToPlugin::Config { settings_json }) => {
+                if !on_config(settings_json, &generation, &tx) {
+                    return;
                 }
-                Err(e) => eprintln!("detent-radial: bad [plugins.radial] settings: {e}"),
-            },
+            }
             // Target lists name icons: resolve them here, off the UI thread.
             Ok(DaemonToPlugin::ActionInvoked {
                 action,
@@ -197,6 +233,8 @@ pub struct Ui<B: Backend> {
     /// How the next `Hide` closes (decided from the whole batch of effects it came in).
     next_close: view::Close,
     tx: UnboundedSender<Msg>,
+    /// Generation of the settings in use (see `Msg::Settings`).
+    settings_gen: u64,
     /// Preview only: forwarded to the view.
     pub backdrop: Option<u32>,
 }
@@ -210,6 +248,7 @@ impl<B: Backend + 'static> Ui<B> {
             closing: None,
             next_close: view::Close::Collapse,
             tx,
+            settings_gen: 0,
             backdrop: None,
         }
     }
@@ -390,7 +429,12 @@ impl<B: Backend + 'static> Ui<B> {
     pub fn on_msg(&mut self, msg: Msg, cx: &mut App) -> bool {
         match msg {
             Msg::Daemon(m) => return self.on_daemon(m, cx),
-            Msg::Settings(s) => self.radial.settings = *s,
+            Msg::Settings(s, generation) => {
+                if generation >= self.settings_gen {
+                    self.settings_gen = generation;
+                    self.radial.settings = *s;
+                }
+            }
             Msg::Input(i) => self.input(i, cx),
             Msg::Invoke(action, params) => self.backend.invoke(&action, &params),
             Msg::Closed => {

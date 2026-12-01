@@ -20,6 +20,8 @@ mod app;
 #[cfg(target_os = "linux")]
 mod defaults;
 #[cfg(target_os = "linux")]
+mod favicon;
+#[cfg(target_os = "linux")]
 mod geometry;
 #[cfg(target_os = "linux")]
 mod icon;

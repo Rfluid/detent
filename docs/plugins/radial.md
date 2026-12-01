@@ -1,9 +1,9 @@
 ---
 title: "Native plugin: radial"
 status: current
-version: 0.7.0
-last_updated: 2026-11-25
-last_verified: 2026-11-25
+version: 0.8.0
+last_updated: 2026-12-01
+last_verified: 2026-12-01
 source_refs: ["plugins/radial/", "plugins/kde/src/dbus.rs", "bins/detentd/src/bus.rs", "bins/detentd/src/bus/", "crates/engine/src/engine.rs", "crates/engine/src/engine/", "crates/config/src/native.rs", "config/detent.example.toml"]
 owner: "@rfluid"
 tags: [plugins, native, radial, gpui]
@@ -152,6 +152,7 @@ path; with `WAYLAND_DEBUG=1` it traces the protocol.
 | `labels` | `"hover"` | `hover`: tooltip next to the highlighted bubble once it has been highlighted (hover or Tab) for `tooltip_ms`; `never`; `always` (all names, no delay) |
 | `tooltip_ms` | `500` | hover time before the tooltip shows (0–5000) |
 | `animation_ms` | `160` | opening; closing and leaving a ring are shorter (¾ and ⅝ of it) (0 = all off) |
+| `favicons` | `true` | web items without an icon of their own show their site's favicon (see "Favicons") |
 | `haptic_ticks` | `true` | haptic pulse on item change (waveform 4 *subtle-collision*) and selection (1 *damp-state-change*), as Options+ does |
 | `menus.<name>.items` | | 1–8 items, clockwise from 12 o'clock |
 | `menus.<name>.apps.<app>.items` | | ring used instead when the focused app matches `<app>` (exact, or the last part of a reverse-DNS id: `konsole` ↔ `org.kde.konsole`) |
@@ -167,8 +168,8 @@ action (`defaults.rs`): keys combos (`Ctrl+C` → `edit-copy`, `Ctrl+V` → `edi
 `Ctrl+Z` → `edit-undo`, `PlayPause` → `media-playback-start`, `Alt+Left` → `go-previous`, …,
 other combos → `input-keyboard`), `kde.*` actions (`kde.overview` → `view-grid`,
 `kde.desktop.next` → `go-next`, volume, windows, tiles, …), `exec` / `app` → the program's own
-icon from its desktop file (else `system-run`), `open` → `globe` (URL) / `folder` /
-`document-open`, macros → their first step's icon, folders → `folder`. A named icon that
+icon from its desktop file (else `system-run`), `open` → the site's favicon (URL, see
+"Favicons"; `globe` until it's fetched) / `folder` / `document-open`, macros → their first step's icon, folders → `folder`. A named icon that
 can't be found falls back to the default too; the label's initials appear only if the icon
 theme has neither.
 
@@ -178,6 +179,27 @@ theme has neither.
 | `image` | photo/picture file filling the bubble (cropped to a circle) |
 | `text` | short plain text (`"M"`, `"42"`); emoji/pictographs don't render in GPUI on Linux yet (verified 2026-11-23), use `icon` or `image` |
 | `color` / `accent` | this bubble's fill at rest / when highlighted |
+| `favicon = false` | web item: keep `globe` instead of the site's favicon |
+| `tint = true` (web item) | draw an SVG favicon as a single-colour glyph in the theme's icon colour, for one-colour logos lost on the bubble (GitHub's dark octocat on the dark theme); PNG/ICO favicons stay in colour |
+
+#### Favicons
+
+An `open = "https://…"` (or `"www.…"`) item with none of `icon` / `image` / `text` shows its
+site's favicon in colour (`favicon.rs`); `favicons = false` next to `menus` turns this off for
+every item. Detent asks the site itself, never a lookup service, so no third party learns the
+menu's sites. The settings show `globe` at once; a background thread fetches the page (10 s
+timeout, 512 KiB), takes its `<link rel="icon" | "apple-touch-icon">` best first (SVG, then
+the smallest ≥ 64 px, then smaller ones), then `/favicon.ico` (redirected to another host,
+usually a sign-in page, the original site's `/favicon.ico` is tried first; pages behind a
+login can still end up with the provider's icon, e.g. Google's "G": set `icon` for those),
+keeps the first answer that is
+really an image (PNG, ICO, SVG, WebP, JPEG, GIF; ≤ 1 MiB) and parses the settings again so the
+ring shows it from the next opening. Cache: `$XDG_CACHE_HOME/detent/favicons/<host>-<hash>.<ext>`
+(one per URL), fetched again after 30 days (the old one stays meanwhile); a site with no icon
+is remembered for 7 days (`.none`). Unreachable sites (the plugin starts at login, often before
+the network) are retried after 30 s, 1, 2, 5 and 10 min, then on the next config change or
+restart. Delete the cache directory to fetch everything again. A favicon refreshed in place
+shows after the plugin restarts (GPUI caches images by path). `--preview` uses the cache only.
 
 Action (exactly one):
 

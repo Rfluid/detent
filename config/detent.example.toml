@@ -69,6 +69,7 @@ theme = "system"                 # system (follows Plasma's light/dark) | light 
 labels = "hover"                 # tooltip after hovering tooltip_ms | never | always
 tooltip_ms = 500
 haptic_ticks = true
+favicons = true                  # web items without an icon show the site's favicon
 # colors = { accent = "#814efa", bubble = "#f3f0fff2" }   # override any theme colour
 
 # Up to 8 bubbles, clockwise from 12 o'clock. Each item has a `label`, optionally something
@@ -89,7 +90,8 @@ items = [
   { label = "More", items = [                                # folder: up to 9, centre = back
       { label = "Select all + copy", icon = "edit-select-all",
         steps = [{ keys = "Ctrl+A" }, { delay_ms = 30 }, { keys = "Ctrl+C" }] },
-      { label = "Docs", icon = "help-contents", open = "https://github.com" },
+      { label = "GitHub", open = "https://github.com" },   # icon: the site's favicon
+      { label = "Docs", icon = "help-contents", open = "https://docs.rs" },  # icon wins
       { label = "Mail", text = "M", app = "org.kde.kmail2" },     # text: plain letters/digits
       # { label = "Me", image = "~/Pictures/me.jpg", open = "~/Pictures" },
   ] },

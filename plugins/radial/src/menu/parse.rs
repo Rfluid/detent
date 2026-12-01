@@ -4,11 +4,11 @@
 use serde_json::{Map, Value};
 
 use super::{
-    Adjust, Item, ItemAction, Labels, Layout, MAX_FOLDER_ITEMS, MAX_RING_ITEMS, Menu, Settings,
-    Step, Theme, parse_color,
+    Adjust, Favicon, Item, ItemAction, Labels, Layout, MAX_FOLDER_ITEMS, MAX_RING_ITEMS, Menu,
+    Settings, Step, Theme, parse_color,
 };
-use crate::defaults;
 use crate::icon::{self, Icon};
+use crate::{defaults, favicon};
 
 const ITEM_KEYS: &[&str] = &[
     "label",
@@ -16,6 +16,7 @@ const ITEM_KEYS: &[&str] = &[
     "image",
     "text",
     "tint",
+    "favicon",
     "color",
     "accent",
     "action",
@@ -163,21 +164,26 @@ fn parse_item(v: &Value, depth: usize) -> Result<Item, String> {
         let (name, keep_colours) = defaults::icon_for(&action);
         icon::resolve_quiet(&name, tint.or(keep_colours))
     };
-    let icon = if let Some(p) = str_of(v, "image") {
-        match Icon::photo(p) {
-            Icon::None => default_icon(),
-            i => i,
-        }
+    let chosen = if let Some(p) = str_of(v, "image") {
+        Some(Icon::photo(p))
     } else if let Some(t) = str_of(v, "text") {
-        Icon::Text(t.to_string())
-    } else if let Some(i) = str_of(v, "icon") {
-        match icon::resolve(i, tint) {
-            Icon::None => default_icon(),
-            i => i,
-        }
+        Some(Icon::Text(t.to_string()))
     } else {
-        default_icon()
+        str_of(v, "icon").map(|i| icon::resolve(i, tint))
+    }
+    .filter(|i| *i != Icon::None);
+    // Web items without an icon of their own show their site's favicon once it's cached
+    // (`favicon::apply`, after parsing); `favicon = false` keeps the default.
+    let favicon = match (&chosen, &action) {
+        (None, ItemAction::Open(t)) if v.get("favicon").and_then(Value::as_bool) != Some(false) => {
+            favicon::web_url(t).map(|url| Favicon {
+                url,
+                tint: tint == Some(true),
+            })
+        }
+        _ => None,
     };
+    let icon = chosen.unwrap_or_else(default_icon);
     let color = str_of(v, "color").map(parse_color).transpose()?;
     let accent = str_of(v, "accent").map(parse_color).transpose()?;
     Ok(Item {
@@ -186,6 +192,7 @@ fn parse_item(v: &Value, depth: usize) -> Result<Item, String> {
         action,
         color,
         accent,
+        favicon,
     })
 }
 
@@ -290,11 +297,15 @@ impl Settings {
                 }
             }
         }
+        if let Some(f) = v.get("favicons").and_then(Value::as_bool) {
+            s.favicons = f;
+        }
         if let Some(menus) = v.get("menus").and_then(Value::as_object) {
             for (name, m) in menus {
                 s.menus.push((name.clone(), parse_menu(name, m)?));
             }
         }
+        favicon::apply(&mut s);
         Ok(s)
     }
 }
