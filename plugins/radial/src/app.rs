@@ -350,6 +350,14 @@ impl<B: Backend + 'static> Ui<B> {
                     });
                 }
             }
+            Effect::Fan(f) => {
+                if let Some(w) = self.window {
+                    let _ = w.update(cx, |v, _, cx| {
+                        v.set_fan(f);
+                        cx.notify();
+                    });
+                }
+            }
             Effect::After { ms, input } => {
                 let tx = self.tx.clone();
                 cx.spawn(async move |cx| {

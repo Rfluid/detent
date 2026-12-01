@@ -13,9 +13,11 @@
 //!   pins the gauge (the wheel then works anywhere) instead of running anything.
 //! - When its provider offers targets (the output devices), clicking the gauge's pill opens
 //!   the fan: one small bubble per target, outside the ring; choosing one switches to it.
+//! - A fan folder (`layout = "fan"`) opens the same fan with its items; choosing one runs it
+//!   and closes the ring. While the trigger is held, resting on it springs it open.
 //!
-//! Layout: `open` handles the shown ring, `gauge` the adjustable item's value, `fan` its
-//! targets; tests in `tests.rs` and `tests/`.
+//! Layout: `open` handles the shown ring, `gauge` the adjustable item's value, `fan` the
+//! fan (the gauge's targets or a fan folder's items); tests in `tests.rs` and `tests/`.
 
 mod fan;
 mod gauge;
@@ -25,6 +27,7 @@ mod tests;
 
 use crate::icon::Icon;
 use crate::menu::{Item, Settings, Step};
+use fan::FanState;
 use gauge::GaugeState;
 
 /// Hover time on an adjustable item before its gauge opens (a click or scroll opens it
@@ -39,8 +42,11 @@ pub const LEVEL_TIMEOUT_MS: u32 = 1000;
 pub const LEVEL_REPLY: &str = "radial.level";
 /// Where providers send their target list (`radial.targets`).
 pub const TARGETS_REPLY: &str = "radial.targets";
-/// Fan bubbles at most (the ring's own limit).
-pub const MAX_TARGETS: usize = 8;
+/// Output fan bubbles at most (every fan's limit).
+pub const MAX_TARGETS: usize = crate::menu::MAX_FAN_ITEMS;
+/// While the trigger is held, resting this long on a fan folder opens its fan (so the
+/// trigger can be released on a fan item).
+pub const FAN_SPRING_MS: u32 = 250;
 
 /// Something the adjustable item can act on instead (an output device), from the provider.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,10 +93,34 @@ pub struct Gauge {
     pub level: LevelState,
     /// The provider's targets (empty when it has none, or only one).
     pub targets: Vec<Choice>,
-    /// The fan of targets is shown.
-    pub fan: bool,
-    /// The fan bubble under the cursor / picked with the wheel or Tab.
-    pub fan_hl: Option<usize>,
+}
+
+/// One bubble of an open fan, as the overlay draws it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FanBubble {
+    /// What it shows (icon / image / text, colours).
+    pub item: Item,
+    /// The pill's text while it is highlighted.
+    pub pill: String,
+    /// The adjustable item's current target (drawn with an accent ring).
+    pub current: bool,
+}
+
+/// What the overlay draws for an open fan: the adjustable item's targets or a fan folder's
+/// items, on an arc outside the ring centred on the ring item it grows out of.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FanView {
+    /// The ring item it grows out of.
+    pub item: usize,
+    pub bubbles: Vec<FanBubble>,
+    /// The bubble under the cursor / picked with the wheel or Tab.
+    pub hl: Option<usize>,
+    /// Bubbles at the ring's own size (`fan_size = "full"`), else 0.78×.
+    pub full: bool,
+    /// The pill's text while nothing is highlighted.
+    pub title: String,
+    /// Show the pill (`labels = "never"` hides a fan folder's).
+    pub pill: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +128,8 @@ pub enum Timer {
     GaugeHover,
     GaugeLeave,
     LevelTimeout,
+    /// The held trigger rested on a fan folder (`FAN_SPRING_MS`).
+    FanSpring,
 }
 
 /// Where a click landed (from the overlay's hit test).
@@ -225,6 +257,9 @@ pub enum Effect {
     Run(Vec<Step>),
     /// Draw (or clear) the adjustable item's gauge.
     Gauge(Option<Gauge>),
+    /// Draw (or fold) the fan. A selection or close sends only `Hide`: the fan then goes
+    /// away with the ring.
+    Fan(Option<FanView>),
     /// Feed `input` back in after `ms`.
     After {
         ms: u32,
@@ -263,10 +298,14 @@ pub struct Radial {
     state: State,
     /// The current ring's adjustable item, while open.
     gauge: Option<GaugeState>,
+    /// The open fan (the gauge's targets or a fan folder's items).
+    fan: Option<FanState>,
     /// Request numbers for provider calls (echoed in replies).
     level_seq: u64,
     /// Generation of the hover/leave timers: bumping it cancels the pending one.
     gauge_timer: u64,
+    /// Generation of the fan folder's spring timer (bumped on every highlight change).
+    spring_timer: u64,
 }
 
 impl Radial {
@@ -277,8 +316,10 @@ impl Radial {
             seq: 0,
             state: State::Closed,
             gauge: None,
+            fan: None,
             level_seq: 0,
             gauge_timer: 0,
+            spring_timer: 0,
         }
     }
 
@@ -427,6 +468,7 @@ impl Radial {
             at,
         });
         self.gauge = None;
+        self.fan = None;
         self.start_gauge(&items, fx);
         State::Open {
             stack: vec![items],

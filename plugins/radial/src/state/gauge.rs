@@ -60,8 +60,6 @@ impl Radial {
                         pinned: false,
                         level: LevelState::Loading,
                         targets: Vec::new(),
-                        fan: false,
-                        fan_hl: None,
                     },
                     seq: 0,
                     targets_seq: 0,
@@ -113,6 +111,8 @@ impl Radial {
     }
 
     pub(super) fn on_due(&mut self, t: Timer, id: u64, hl: Option<usize>, fx: &mut Vec<Effect>) {
+        // The output fan keeps the dial open under it.
+        let fan = self.output_fan_open();
         let Some(mut g) = self.gauge.take() else {
             return;
         };
@@ -122,7 +122,7 @@ impl Radial {
                 g.view.open = true;
                 true
             }
-            Timer::GaugeLeave if id == self.gauge_timer && !on && !g.view.pinned && !g.view.fan => {
+            Timer::GaugeLeave if id == self.gauge_timer && !on && !g.view.pinned && !fan => {
                 std::mem::replace(&mut g.view.open, false)
             }
             Timer::LevelTimeout if id == g.seq && g.view.level == LevelState::Loading => {

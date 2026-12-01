@@ -9,12 +9,13 @@ use gpui::{
 };
 
 use super::MenuView;
-use super::dial::{At, FAN_GAP, FanMode, PILL_GAP, PILL_H, fan_diameter, number};
+use super::dial::{At, number};
+use super::fan::{FanMode, fan_diameter, fan_room};
 use super::motion::{self, Pose};
 use super::paint::{content, ease_out_cubic, edged, fade, keep_on_screen, soft_shadow};
 use crate::geometry::bubble_center;
 use crate::icon::Icon;
-use crate::menu::{Colors, Item, ItemAction, Labels, Layout};
+use crate::menu::{Colors, FanSize, Item, ItemAction, Labels, Layout};
 use crate::state::{LevelState, Ring};
 
 /// Glyphs of the ring's other bubbles while the fan is open (the ring is inactive).
@@ -82,18 +83,14 @@ impl Render for MenuView {
         }
         let Layout { ring, bubble, .. } = self.layout;
         let vp = (f32::from(viewport.width), f32::from(viewport.height));
-        // Near an edge, shift the ring so all of it is visible: its labels, and the
-        // adjustable item's fan and pill.
+        // Near an edge, shift the ring so all of it is visible: its labels, and any fan
+        // (the adjustable item's outputs, a fan folder's items) with its pill.
         let label_room = if self.labels == Labels::Never {
             0.
         } else {
             34.
         };
-        let fan_room = if self.gauge.is_some() {
-            FAN_GAP + fan_diameter(bubble) + PILL_GAP + PILL_H + 4.
-        } else {
-            0.
-        };
+        let fan_room = self.widest_fan().map_or(0., fan_room);
         let c = keep_on_screen(
             (f32::from(center.x), f32::from(center.y)),
             ring + bubble / 2. + 8. + f32::max(label_room, fan_room),
@@ -119,7 +116,7 @@ impl Render for MenuView {
         root = root.child(self.centre(&geo));
         root = self.bubbles(root, &geo);
         root = self.gauge_layer(root, window, &geo);
-        root = self.fan_leaving_layer(root, window, &geo);
+        root = self.fan_layer(root, window, &geo);
         // Hovering, tooltip not shown yet: draw again until it is due.
         if self.labels == Labels::Hover && self.highlighted.is_some() && !self.tooltip_due() {
             window.request_animation_frame();
@@ -139,7 +136,9 @@ impl MenuView {
                 window.request_animation_frame();
             }
             let q = motion::ease_in_cubic(t);
-            let sel = self.highlighted.filter(|_| selected).map(|i| {
+            // A chosen fan bubble travels in instead (fan.rs); its ring item folds.
+            let ring_sel = selected && self.closing_fan.is_none();
+            let sel = self.highlighted.filter(|_| ring_sel).map(|i| {
                 (
                     i,
                     if t < 1. {
@@ -213,7 +212,19 @@ impl MenuView {
     }
 
     fn fan_shown(&self) -> bool {
-        self.gauge.as_ref().is_some_and(|g| g.fan)
+        self.fan.is_some()
+    }
+
+    /// The largest fan this ring can open (bubble diameter): the adjustable item's output
+    /// fan (small) or a fan folder's.
+    fn widest_fan(&self) -> Option<f32> {
+        let bubble = self.layout.bubble;
+        let folders = self.ring.items.iter().filter_map(|i| match &i.action {
+            ItemAction::Fan { size, .. } => Some(fan_diameter(bubble, *size == FanSize::Full)),
+            _ => None,
+        });
+        let output = self.gauge.as_ref().map(|_| fan_diameter(bubble, false));
+        folders.chain(output).reduce(f32::max)
     }
 
     /// The centre disc: close, or back (inside a folder, or from the fan). It switches
@@ -281,7 +292,9 @@ impl MenuView {
             .gauge
             .as_ref()
             .filter(|g| g.item < self.ring.items.len());
-        let fan = gauge.is_some_and(|g| g.fan);
+        // While a fan is open, the ring's other glyphs go faint.
+        let fan_of = self.fan.as_ref().map(|f| f.item);
+        let fan = fan_of.is_some();
         let dial_open = gauge.is_some_and(|g| g.open);
         for (i, item) in self.ring.items.iter().enumerate() {
             let ((bx, by), d, o) = self.place(i, geo);
@@ -296,7 +309,7 @@ impl MenuView {
                 item.color.unwrap_or(c.bubble)
             };
             let mut glyph = if hl { c.accent_icon } else { c.icon };
-            if fan && !is_gauge {
+            if fan && fan_of != Some(i) {
                 glyph = fade(glyph, FAINT);
             }
             let level = gauge.filter(|_| is_gauge).and_then(|g| match &g.level {
@@ -372,7 +385,8 @@ impl MenuView {
         }
     }
 
-    /// The adjustable item's dial, and its pill or fan once the ring has grown.
+    /// The adjustable item's dial, and its pill once the ring has grown (not under a fan:
+    /// the fan has its own).
     fn gauge_layer(&mut self, mut root: Div, window: &mut Window, geo: &Geo) -> Div {
         let Some(g) = self
             .gauge
@@ -380,44 +394,63 @@ impl MenuView {
             .filter(|g| g.item < self.ring.items.len())
         else {
             self.pill_rect = None;
-            self.fan_centers.clear();
             return root;
         };
         let at = self.item_at(g.item, geo);
         let item = self.ring.items[g.item].clone();
-        let engaged = self.highlighted == Some(g.item) || g.pinned || g.fan;
+        let fan_here = self.fan.as_ref().is_some_and(|f| f.item == g.item);
+        let engaged = self.highlighted == Some(g.item) || g.pinned || fan_here;
         let accent = item.accent.unwrap_or(self.colors.accent);
         let d = self.place(g.item, geo).1;
         root = root.child(self.dial(&g, &at, d, geo.o, engaged, accent));
-        if geo.p < 1.0 || !(g.open || g.fan) {
+        if geo.p < 1.0 || !g.open || self.fan.is_some() {
             self.pill_rect = None;
-            self.fan_centers.clear();
             return root;
         }
-        if g.fan {
-            self.pill_rect = None;
-            self.fan(window, root, &g, &at, (geo.c, geo.vp), FanMode::Live)
-        } else {
-            self.fan_centers.clear();
-            let pill = self.gauge_pill(window, &item, &g, &at, self.layout.bubble, geo.vp);
-            root.child(pill)
-        }
+        let pill = self.gauge_pill(window, &item, &g, &at, self.layout.bubble, geo.vp);
+        root.child(pill)
     }
 
-    /// The fan going back into its bubble after it closed (an output picked, the dial left).
-    fn fan_leaving_layer(&mut self, root: Div, window: &mut Window, geo: &Geo) -> Div {
-        let Some((g, at0)) = self.fan_leaving.clone() else {
-            return root;
-        };
-        let out = motion::out_ms(self.animation_ms).max(1) as f32;
-        let t = at0.elapsed().as_secs_f32() * 1000. / out;
-        if t >= 1. || g.item >= self.ring.items.len() || self.closing.is_some() {
-            self.fan_leaving = None;
-            return root;
+    /// The fan: growing out of its item once the ring has grown, folding back into it
+    /// after it closed (a choice made, Esc, …), or folding with the ring as it closes
+    /// (a chosen fan bubble travels into the centre instead).
+    fn fan_layer(&mut self, root: Div, window: &mut Window, geo: &Geo) -> Div {
+        let n = self.ring.items.len();
+        if let Some((at0, selected)) = self.closing {
+            let Some(f) = self.fan.clone().filter(|f| f.item < n) else {
+                return root;
+            };
+            let t = at0.elapsed().as_secs_f32() * 1000.
+                / motion::close_ms(self.animation_ms).max(1) as f32;
+            let at = self.item_at(f.item, geo);
+            let mode = FanMode::Closing {
+                q: motion::ease_in_cubic(t),
+                chosen: self.closing_fan.filter(|_| selected),
+                gone: t >= 1.,
+            };
+            return self.fan(window, root, &f, &at, (geo.c, geo.vp), mode);
         }
-        let at = self.item_at(g.item, geo);
-        let q = 1. - motion::ease_in_cubic(t);
-        self.fan(window, root, &g, &at, (geo.c, geo.vp), FanMode::Leaving(q))
+        if let Some((f, at0)) = self.fan_leaving.clone() {
+            let t = at0.elapsed().as_secs_f32() * 1000.
+                / motion::out_ms(self.animation_ms).max(1) as f32;
+            if t >= 1. || f.item >= n {
+                self.fan_leaving = None;
+            } else {
+                let at = self.item_at(f.item, geo);
+                let q = 1. - motion::ease_in_cubic(t);
+                return self.fan(window, root, &f, &at, (geo.c, geo.vp), FanMode::Leaving(q));
+            }
+        }
+        match self.fan.clone().filter(|f| f.item < n && geo.p >= 1.0) {
+            Some(f) => {
+                let at = self.item_at(f.item, geo);
+                self.fan(window, root, &f, &at, (geo.c, geo.vp), FanMode::Live)
+            }
+            None => {
+                self.fan_centers.clear();
+                root
+            }
+        }
     }
 }
 

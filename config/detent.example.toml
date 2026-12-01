@@ -78,6 +78,9 @@ favicons = true                  # web items without an icon show the site's fav
 # action: action | exec | keys | app | open | steps (macro) | items (folder) | adjust.
 # `adjust` = a value set with the wheel: hover the bubble (or click it to pin), scroll the
 # wheel (step %) or the thumbwheel (fine_step %); middle click mutes.
+# A folder replaces the ring with its items (layout = "ring", the default), or opens them
+# as a fan of up to 8 bubbles just outside the ring (layout = "fan"; fan_size = "small" |
+# "full" = the ring's bubble size). Holding the thumb panel on a fan folder opens it too.
 [plugins.radial.menus.main]
 items = [
   { label = "Volume",     adjust = "kde.volume", step = 2, fine_step = 1 },
@@ -85,7 +88,11 @@ items = [
   { label = "Terminal",   action = "kde.terminal" },  # the default terminal (Konsole if unset)
   { label = "Copy",       icon = "edit-copy",            keys = "Ctrl+C" },
   { label = "Paste",      icon = "edit-paste",           keys = "Ctrl+V" },
-  { label = "Play/Pause", icon = "media-playback-start", keys = "PlayPause" },
+  { label = "Media", icon = "folder-music", layout = "fan", items = [   # fan folder
+      { label = "Previous",   icon = "media-skip-backward",  keys = "Previous" },
+      { label = "Play/Pause", icon = "media-playback-start", keys = "PlayPause" },
+      { label = "Next",       icon = "media-skip-forward",   keys = "Next" },
+  ] },
   { app = "org.kde.konsole" },                               # name + icon from the desktop file
   { label = "More", items = [                                # folder: up to 9, centre = back
       { label = "Select all + copy", icon = "edit-select-all",

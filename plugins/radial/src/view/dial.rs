@@ -2,10 +2,9 @@
 //! a 270° arc around its bubble, open at the bottom like a knob, ticks every 10 % while it
 //! is open, the value as a number inside the bubble (render.rs), and a pill outside the ring
 //! naming what is adjusted. With two or more targets the pill has a chevron and opens the
-//! fan: one small bubble per target on an arc outside the ring, centred on the item.
+//! output fan (fan.rs). The pill shape is shared with the fan.
 
 use std::f32::consts::PI;
-use std::time::Instant;
 
 use gpui::{
     AnyElement, Div, Font, Hsla, SharedString, TextRun, Window, canvas, div, prelude::*, px, rgba,
@@ -13,11 +12,9 @@ use gpui::{
 };
 
 use super::MenuView;
-use super::paint::{
-    arc, content, ease_out_cubic, edged, on_circle, soft_shadow, ticks, with_alpha,
-};
-use crate::menu::{Colors, Item, ItemAction};
-use crate::state::{Choice, Gauge, LevelState};
+use super::paint::{arc, soft_shadow, ticks, with_alpha};
+use crate::menu::{Colors, Item};
+use crate::state::{Gauge, LevelState};
 
 /// The dial: 0 at 7:30, the maximum at 4:30, clockwise (radians from 12 o'clock).
 pub(super) const DIAL_START: f32 = -0.75 * PI;
@@ -30,36 +27,9 @@ pub(super) const PILL_H: f32 = 24.;
 const PILL_FONT: f32 = 12.;
 const PILL_PAD: f32 = 10.;
 const PILL_ICON: f32 = 12.;
-/// Ring bubbles → fan bubbles (clears the dial's ticks).
-pub(super) const FAN_GAP: f32 = 18.;
-const FAN_ANIM_MS: f32 = 160.;
-/// The fan's label holds full device names: wider than the dial's pill.
-const FAN_PILL_MAX_W: f32 = 640.;
 
 const CHEVRON_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6" stroke="#000" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"##;
 const PIN_SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9 3.5h6l-1 6.5 3.5 3.5h-11L10 10zM12 13.5V21" stroke="#000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"##;
-
-/// Fan bubble diameter for a ring bubble of `bubble`.
-pub(super) fn fan_diameter(bubble: f32) -> f32 {
-    (bubble * 0.78).round()
-}
-
-/// Centres of `n` fan bubbles of diameter `fd`, on an arc around the ring centre `c` just
-/// outside the ring, side by side and centred on direction `a` (the adjustable item's).
-pub(super) fn fan_centers(
-    n: usize,
-    a: f32,
-    ring: f32,
-    bubble: f32,
-    fd: f32,
-    c: (f32, f32),
-) -> Vec<(f32, f32)> {
-    let r = ring + bubble / 2. + FAN_GAP + fd / 2.;
-    let step = 2. * ((fd + 10.) / (2. * r)).min(1.).asin();
-    (0..n)
-        .map(|j| on_circle(c, r, a + (j as f32 - (n as f32 - 1.) / 2.) * step))
-        .collect()
-}
 
 /// The pill's rectangle `(x, y, w, h)`: outward from a bubble of diameter `d` at `(bx, by)`
 /// in direction `(dx, dy)` from the ring centre (above a bubble at the top, beside one at
@@ -117,24 +87,6 @@ fn pill_text(item: &Item, g: &Gauge) -> (bool, String, bool) {
     }
 }
 
-/// The fan's pill: the highlighted target's full (raw) name and its level, else the current
-/// one's. The dial's own pill keeps the short name.
-fn fan_text(g: &Gauge) -> String {
-    let level = |t: &Choice| match (t.muted, t.percent) {
-        (true, _) => " · muted".to_string(),
-        (false, Some(p)) => format!(" · {p}"),
-        (false, None) => String::new(),
-    };
-    match (
-        g.fan_hl.and_then(|j| g.targets.get(j)),
-        g.targets.iter().find(|t| t.current),
-    ) {
-        (Some(t), _) => format!("{}{}", t.description, level(t)),
-        (None, Some(t)) => format!("{} · current", t.description),
-        (None, None) => "Choose an output".to_string(),
-    }
-}
-
 fn text_width(window: &Window, text: &str, font: Font) -> f32 {
     let run = TextRun {
         len: text.len(),
@@ -153,7 +105,7 @@ fn text_width(window: &Window, text: &str, font: Font) -> f32 {
 }
 
 /// Width of a pill holding `text` (+ the optional glyphs), at most `max_w`.
-fn pill_width(window: &Window, text: &str, glyphs: usize, max_w: f32) -> f32 {
+pub(super) fn pill_width(window: &Window, text: &str, glyphs: usize, max_w: f32) -> f32 {
     // The measured line runs a few % short of what the div renders (seen with long raw
     // device names, 2026-11-24): leave room so the text never gets an ellipsis it doesn't
     // need. +2 is the 1 px border on each side.
@@ -165,7 +117,7 @@ fn pill_width(window: &Window, text: &str, glyphs: usize, max_w: f32) -> f32 {
     w.min(max_w)
 }
 
-fn pill(
+pub(super) fn pill(
     rect: (f32, f32, f32, f32),
     text: String,
     pin: bool,
@@ -216,13 +168,8 @@ fn pill(
         })
 }
 
-/// The fan growing out of its bubble (live: hit tests, pill) or going back into it.
-pub(super) enum FanMode {
-    Live,
-    Leaving(f32),
-}
-
-/// Where the adjustable item is: its centre and direction from the ring centre.
+/// Where a ring item (the adjustable item, a fan's parent) is drawn: its centre and
+/// direction from the ring centre.
 pub(super) struct At {
     pub(super) b: (f32, f32),
     pub(super) dir: (f32, f32),
@@ -332,92 +279,6 @@ impl MenuView {
             chevron && self.pill_hot,
             &self.colors,
         )
-    }
-
-    /// The fan: one bubble per target, growing out of the adjustable item, and its pill.
-    /// Records the bubbles' centres for hit tests. `Leaving(q)`: going back into the
-    /// bubble (`q` 1 → 0), drawn only.
-    pub(super) fn fan(
-        &mut self,
-        window: &mut Window,
-        root: Div,
-        g: &Gauge,
-        at: &At,
-        (center, vp): ((f32, f32), (f32, f32)),
-        mode: FanMode,
-    ) -> Div {
-        let (q, live) = match mode {
-            FanMode::Live => {
-                let opened = *self.fan_opened_at.get_or_insert_with(Instant::now);
-                let q = ease_out_cubic(opened.elapsed().as_secs_f32() * 1000. / FAN_ANIM_MS);
-                (q, true)
-            }
-            FanMode::Leaving(q) => (q, false),
-        };
-        if q < 1.0 {
-            window.request_animation_frame();
-        }
-        let (ring, bubble) = (self.layout.ring, self.layout.bubble);
-        let fd = fan_diameter(bubble);
-        let centers = fan_centers(g.targets.len(), at.a, ring, bubble, fd, center);
-        let c = self.colors;
-        let mut root = root;
-        for (j, (t, &(x, y))) in g.targets.iter().zip(&centers).enumerate() {
-            let hl = g.fan_hl == Some(j);
-            // Grow out of the adjustable item's bubble.
-            let (x, y) = (at.b.0 + (x - at.b.0) * q, at.b.1 + (y - at.b.1) * q);
-            let dd = fd * (0.6 + 0.4 * q);
-            let shown = Item {
-                label: t.name.clone(),
-                icon: t.icon.clone(),
-                action: ItemAction::Exec(String::new()),
-                color: None,
-                accent: None,
-                favicon: None,
-            };
-            let glyph = if hl { c.accent_icon } else { c.icon };
-            let mut b = edged(
-                div()
-                    .absolute()
-                    .left(px(x - dd / 2.))
-                    .top(px(y - dd / 2.))
-                    .size(px(dd))
-                    .rounded_full()
-                    .bg(rgba(if hl { c.accent } else { c.bubble }))
-                    .shadow(soft_shadow(&c, q))
-                    .opacity(q)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(content(&shown, dd * 0.9, glyph)),
-                &c,
-            );
-            if t.current && !hl {
-                b = b.border_2().border_color(rgba(c.accent));
-            }
-            root = root.child(b);
-        }
-        if !live {
-            return root;
-        }
-        self.fan_centers = centers;
-        self.fan_d = fd;
-        if q >= 1.0 {
-            let text = fan_text(g);
-            let r = ring + bubble / 2. + FAN_GAP + fd / 2.;
-            let mid = on_circle(center, r, at.a);
-            // Raw device names run long ("Core Ultra … HDMI / DisplayPort 1 Output (Stereo)").
-            let w = pill_width(window, &text, 0, FAN_PILL_MAX_W.min(vp.0 - 8.));
-            root = root.child(pill(
-                pill_rect(mid, at.dir, fd, w, vp),
-                text,
-                false,
-                false,
-                false,
-                &c,
-            ));
-        }
-        root
     }
 }
 
