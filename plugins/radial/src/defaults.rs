@@ -149,7 +149,7 @@ pub fn icon_for(action: &ItemAction) -> (String, Option<bool>) {
             None => (RUN.into(), None),
         },
         ItemAction::Open(t) => (for_open(t).into(), None),
-        ItemAction::Folder(_) => ("folder".into(), None),
+        ItemAction::Folder(_) | ItemAction::Fan { .. } => ("folder".into(), None),
         ItemAction::Adjust(a) => (for_action(&a.source).unwrap_or("view-more").into(), None),
         ItemAction::Exec(c) => {
             let i = for_command(c);

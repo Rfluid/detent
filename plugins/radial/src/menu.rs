@@ -36,8 +36,7 @@ pub enum Step {
 
 /// An adjustable item (`adjust = "kde.volume"`): hovering shows a gauge, the wheel changes
 /// the value. `source` names a provider that answers `<source>.get` / `.set` / `.mute`
-/// with `{ source, seq, percent, muted, max, label }` (docs/plugins/radial.md, "Adjustable
-/// items").
+/// with `{ source, seq, percent, muted, max, label }` (docs/plugins/radial-adjust.md).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Adjust {
     pub source: String,
@@ -70,6 +69,12 @@ pub enum ItemAction {
     Macro(Vec<Step>),
     /// A folder: selecting it shows these items as a ring; the centre goes back.
     Folder(Vec<Item>),
+    /// A fan folder (`layout = "fan"`): selecting it opens its items as a fan of bubbles
+    /// outside the ring, centred on it; the ring stays.
+    Fan {
+        items: Vec<Item>,
+        size: FanSize,
+    },
     /// A value set with the wheel (volume); selecting it pins its gauge.
     Adjust(Adjust),
 }
@@ -99,9 +104,19 @@ impl ItemAction {
                 sh_quote(&icon::expand_home(target))
             ))],
             Self::Macro(steps) => steps.clone(),
-            Self::Folder(_) | Self::Adjust(_) => Vec::new(),
+            Self::Folder(_) | Self::Fan { .. } | Self::Adjust(_) => Vec::new(),
         }
     }
+}
+
+/// Fan bubble size (`fan_size`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FanSize {
+    /// 0.78 × a ring bubble, like the output fan (default).
+    #[default]
+    Small,
+    /// The ring's own bubble size.
+    Full,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -211,6 +226,8 @@ impl Default for Settings {
 /// Bubbles per ring, as in the Actions Ring (8 slots; folders hold up to 9).
 pub const MAX_RING_ITEMS: usize = 8;
 pub const MAX_FOLDER_ITEMS: usize = 9;
+/// Bubbles per fan (fan folders and the output fan): at most about half the ring.
+pub const MAX_FAN_ITEMS: usize = 8;
 
 impl Settings {
     /// The palette to draw with; `system_dark` = the desktop prefers dark.

@@ -5,15 +5,17 @@
 //!
 //! ```text
 //! detent-radial --preview [CONFIG] [--menu NAME] [--app APP] [--at X,Y[,OUTPUT[,W,H]]]
-//!               [--folder N] [--highlight N [--pin [--fan]]] [--seconds S] [--backdrop "#rrggbb"]
-//!               [--theme system|light|dark] [--warm-up]
+//!               [--folder N] [--highlight N [--pin] [--fan [--fan-highlight J]]] [--seconds S]
+//!               [--backdrop "#rrggbb"] [--theme system|light|dark] [--warm-up]
 //! ```
 //! `--warm-up` starts like the plugin (1×1 warm-up surface first, ring 2.5 s later), to
 //! reproduce problems on its window path.
 //! Adjustable items (`adjust = "kde.volume"`) get a stand-in provider with three outputs
 //! (Speaker 42%, Headphones 25%, HDMI 1 80%), so the dial, wheel, middle click and the
 //! output fan work without detent-kde. `--pin` pins the gauge of the `--highlight`ed item;
-//! `--fan` then opens its fan.
+//! `--fan` then opens its output fan. Without `--pin`, `--fan` selects the highlighted item:
+//! on a fan folder (`layout = "fan"`) that opens its fan. `--fan-highlight J` highlights
+//! fan bubble J.
 //! CONFIG defaults to `~/.config/detent/config.toml`. `--at` stands in for the desktop's
 //! cursor position (logical px on OUTPUT; W,H = the output's logical size, as `kde.cursor`
 //! reports it); without it the ring appears where the compositor reports the pointer. Hover, click, Esc, Tab and Enter work as in real use.
@@ -41,8 +43,11 @@ pub struct Opts {
     theme: Option<Theme>,
     /// After opening: pin the adjustable item's gauge (screenshots).
     pin: bool,
-    /// After pinning: open the output fan (screenshots).
+    /// After pinning: open the output fan; without `pin`: select the highlighted item
+    /// (opens a fan folder's fan) (screenshots).
     fan: bool,
+    /// After opening a fan: highlight this bubble (screenshots).
+    fan_highlight: Option<usize>,
     /// Warm up the GPU like the plugin does before opening (reproduces its window path).
     warm_up: bool,
 }
@@ -84,6 +89,7 @@ impl Opts {
             theme: None,
             pin: false,
             fan: false,
+            fan_highlight: None,
             warm_up: false,
         };
         let mut it = args[at + 1..].iter();
@@ -117,6 +123,10 @@ impl Opts {
                 }
                 "--pin" => o.pin = true,
                 "--fan" => o.fan = true,
+                "--fan-highlight" => {
+                    o.fan_highlight =
+                        Some(num(val("--fan-highlight")?, "--fan-highlight")? as usize)
+                }
                 "--warm-up" => o.warm_up = true,
                 p if !p.starts_with("--") => o.path = p.to_string(),
                 other => return Err(format!("unknown option {other}")),
@@ -321,14 +331,24 @@ pub fn run(o: Opts) -> ExitCode {
     }
     if let Some(h) = o.highlight {
         later.push(Input::Hover(Some(h)));
-        if o.pin {
-            later.push(Input::Click {
-                left: true,
-                target: Target::Item(h),
-            });
-            if o.fan {
-                later.push(Input::Key(Key::Tab));
+        let select = Input::Click {
+            left: true,
+            target: Target::Item(h),
+        };
+        match (o.pin, o.fan) {
+            // Pin the dial, then Tab opens its output fan.
+            (true, fan) => {
+                later.push(select);
+                if fan {
+                    later.push(Input::Key(Key::Tab));
+                }
             }
+            // A fan folder: selecting it opens its fan.
+            (false, true) => later.push(select),
+            (false, false) => {}
+        }
+        if let (true, Some(j)) = (o.fan, o.fan_highlight) {
+            later.push(Input::HoverChoice(Some(j)));
         }
     }
     let seconds = o.seconds;

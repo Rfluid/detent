@@ -141,6 +141,105 @@ fn rejects_bad_settings() {
     assert!(Settings::parse(r#"{"menus":{"m":{"items":[{"label":"x"}]}}}"#).is_err());
 }
 
+#[test]
+fn fan_folders() {
+    let parse =
+        |item: &str| Settings::parse(&format!(r#"{{"menus":{{"m":{{"items":[{item}]}}}}}}"#));
+    let s = parse(r#"{"label":"Media","layout":"fan","items":[{"label":"P","keys":"PlayPause"}]}"#)
+        .unwrap_or_else(|e| panic!("{e}"));
+    let m = &s.menu("m").unwrap_or_else(|| panic!("m")).items[0];
+    let ItemAction::Fan { items, size } = &m.action else {
+        panic!("not a fan folder: {:?}", m.action)
+    };
+    assert_eq!((items.len(), *size), (1, FanSize::Small));
+    assert!(m.action.steps().is_empty());
+    let s = parse(
+        r#"{"label":"F","layout":"fan","fan_size":"full","items":[{"label":"A","keys":"A"}]}"#,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(matches!(
+        s.menus[0].1.items[0].action,
+        ItemAction::Fan {
+            size: FanSize::Full,
+            ..
+        }
+    ));
+    // layout = "ring" is today's folder
+    let s = parse(r#"{"label":"F","layout":"ring","items":[{"label":"A","keys":"A"}]}"#)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(matches!(
+        s.menus[0].1.items[0].action,
+        ItemAction::Folder(_)
+    ));
+    // 8 fan items at most (a ring folder holds 9)
+    let items = |n: usize| {
+        (0..n)
+            .map(|i| format!(r#"{{"label":"{i}","keys":"A"}}"#))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    assert!(
+        parse(&format!(
+            r#"{{"label":"F","layout":"fan","items":[{}]}}"#,
+            items(8)
+        ))
+        .is_ok()
+    );
+    let nine = parse(&format!(
+        r#"{{"label":"F","layout":"fan","items":[{}]}}"#,
+        items(9)
+    ));
+    assert!(nine.is_err_and(|e| e.contains("1 to 8") && e.contains("layout = \"ring\"")));
+    // clear errors
+    for (bad, says) in [
+        (
+            r#"{"label":"F","layout":"grid","items":[{"label":"A","keys":"A"}]}"#,
+            "use ring or fan",
+        ),
+        (
+            r#"{"label":"F","layout":"fan","fan_size":"huge","items":[{"label":"A","keys":"A"}]}"#,
+            "use small or full",
+        ),
+        (
+            r#"{"label":"F","fan_size":"full","items":[{"label":"A","keys":"A"}]}"#,
+            "only applies to fan folders",
+        ),
+        (
+            r#"{"label":"K","layout":"fan","keys":"A"}"#,
+            "only applies to folders",
+        ),
+        (
+            r#"{"label":"K","fan_size":"full","keys":"A"}"#,
+            "only applies to folders",
+        ),
+        (
+            r#"{"label":"F","layout":"fan","items":[{"label":"V","adjust":"kde.volume"}]}"#,
+            "can't be adjustable",
+        ),
+        (
+            r#"{"label":"F","layout":"fan","items":[{"label":"G","items":[{"label":"A","keys":"A"}]}]}"#,
+            "can't contain folders",
+        ),
+        (
+            r#"{"label":"F","items":[{"label":"G","layout":"fan","items":[{"label":"A","keys":"A"}]}]}"#,
+            "can't contain folders",
+        ),
+        (
+            r#"{"label":"F","layout":3,"items":[{"label":"A","keys":"A"}]}"#,
+            "is a string",
+        ),
+        (
+            r#"{"label":"S","steps":[{"layout":"fan","items":[{"label":"A","keys":"A"}]}]}"#,
+            "macro step",
+        ),
+    ] {
+        match parse(bad) {
+            Ok(_) => panic!("accepted {bad}"),
+            Err(e) => assert!(e.contains(says), "{bad}: {e}"),
+        }
+    }
+}
+
 /// The example config is the user-facing documentation: it must parse.
 #[test]
 fn example_config_parses() {
@@ -155,6 +254,7 @@ fn example_config_parses() {
     let s = Settings::parse(&json).unwrap_or_else(|e| panic!("{e}"));
     let main = s.menu("main").unwrap_or_else(|| panic!("no main menu"));
     assert_eq!(main.items.len(), 8);
+    assert!(matches!(main.items[5].action, ItemAction::Fan { .. }));
     assert!(matches!(main.items[7].action, ItemAction::Folder(_)));
     assert_eq!(main.items_for(Some("firefox")).len(), 4);
 }

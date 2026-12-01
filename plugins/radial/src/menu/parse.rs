@@ -4,8 +4,8 @@
 use serde_json::{Map, Value};
 
 use super::{
-    Adjust, Favicon, Item, ItemAction, Labels, Layout, MAX_FOLDER_ITEMS, MAX_RING_ITEMS, Menu,
-    Settings, Step, Theme, parse_color,
+    Adjust, FanSize, Favicon, Item, ItemAction, Labels, Layout, MAX_FAN_ITEMS, MAX_FOLDER_ITEMS,
+    MAX_RING_ITEMS, Menu, Settings, Step, Theme, parse_color,
 };
 use crate::icon::{self, Icon};
 use crate::{defaults, favicon};
@@ -26,6 +26,8 @@ const ITEM_KEYS: &[&str] = &[
     "open",
     "steps",
     "items",
+    "layout",
+    "fan_size",
     "adjust",
     "step",
     "fine_step",
@@ -89,7 +91,10 @@ fn parse_step(v: &Value, ctx: &str) -> Result<Step, String> {
     let o = v.as_object().unwrap_or(&empty);
     let action = parse_action(v, o, ctx, 0)?;
     match action {
-        ItemAction::Folder(_) | ItemAction::Macro(_) | ItemAction::Adjust(_) => Err(format!(
+        ItemAction::Folder(_)
+        | ItemAction::Fan { .. }
+        | ItemAction::Macro(_)
+        | ItemAction::Adjust(_) => Err(format!(
             "{ctx}: a macro step can't be a folder, an adjustable item or another macro"
         )),
         a => a
@@ -134,8 +139,7 @@ fn parse_action(
         if depth > 0 {
             return Err(format!("{ctx}: folders can't contain folders"));
         }
-        let items = parse_items(items, ctx, MAX_FOLDER_ITEMS, depth + 1)?;
-        Ok(ItemAction::Folder(items))
+        parse_folder(v, items, ctx, depth)
     } else {
         Err(format!(
             "{ctx} needs one of `action`, `exec`, `keys`, `app`, `open`, `steps`, `items` or \
@@ -144,10 +148,70 @@ fn parse_action(
     }
 }
 
+/// A string key that must be a string when present.
+fn opt_str<'a>(v: &'a Value, k: &str, ctx: &str) -> Result<Option<&'a str>, String> {
+    v.get(k)
+        .map(|s| {
+            s.as_str()
+                .ok_or_else(|| format!("{ctx}: `{k}` is a string"))
+        })
+        .transpose()
+}
+
+/// `items = [...]` with `layout = "ring"` (default) or `"fan"` (+ `fan_size`).
+fn parse_folder(v: &Value, items: &[Value], ctx: &str, depth: usize) -> Result<ItemAction, String> {
+    let size = match opt_str(v, "fan_size", ctx)? {
+        None => None,
+        Some("small") => Some(FanSize::Small),
+        Some("full") => Some(FanSize::Full),
+        Some(other) => return Err(format!("{ctx}: fan_size `{other}`: use small or full")),
+    };
+    match opt_str(v, "layout", ctx)?.unwrap_or("ring") {
+        "ring" => {
+            if size.is_some() {
+                return Err(format!(
+                    "{ctx}: `fan_size` only applies to fan folders (layout = \"fan\")"
+                ));
+            }
+            let items = parse_items(items, ctx, MAX_FOLDER_ITEMS, depth + 1)?;
+            Ok(ItemAction::Folder(items))
+        }
+        "fan" => {
+            if items.len() > MAX_FAN_ITEMS {
+                return Err(format!(
+                    "{ctx}: a fan folder holds 1 to {MAX_FAN_ITEMS} items; use layout = \"ring\" \
+                     for up to {MAX_FOLDER_ITEMS}"
+                ));
+            }
+            let items = parse_items(items, ctx, MAX_FAN_ITEMS, depth + 1)?;
+            if items
+                .iter()
+                .any(|i| matches!(i.action, ItemAction::Adjust(_)))
+            {
+                return Err(format!("{ctx}: fan items can't be adjustable (`adjust`)"));
+            }
+            Ok(ItemAction::Fan {
+                items,
+                size: size.unwrap_or_default(),
+            })
+        }
+        other => Err(format!("{ctx}: layout `{other}`: use ring or fan")),
+    }
+}
+
 fn parse_item(v: &Value, depth: usize) -> Result<Item, String> {
     let o = v.as_object().ok_or("menu items are tables `{ ... }`")?;
     let named = str_of(v, "label").map(str::to_string);
     let ctx = format!("menu item `{}`", named.as_deref().unwrap_or("?"));
+    if v.get("items").is_none() {
+        for k in ["layout", "fan_size"] {
+            if v.get(k).is_some() {
+                return Err(format!(
+                    "{ctx}: `{k}` only applies to folders (`items = [...]`)"
+                ));
+            }
+        }
+    }
     let action = parse_action(v, o, &ctx, depth)?;
     // Apps bring their own name and icon from their desktop file (else their id, if not installed).
     let (desktop, app_id) = match &action {

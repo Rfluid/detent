@@ -1,14 +1,36 @@
-//! The fan: the adjustable item's targets (output devices) as small bubbles outside the
-//! ring. Opened from the gauge's pill (or Tab while pinned); while it is open the ring
-//! itself is inactive. Spec: docs/plugins/radial.md ("Switching the output").
+//! The fan: small bubbles on an arc outside the ring, centred on the ring item they grow
+//! out of. Two sources share it: the adjustable item's targets (output devices, opened from
+//! the gauge's pill or Tab while pinned; choosing one switches to it) and a fan folder's
+//! items (`layout = "fan"`; choosing one runs it and closes the ring). While a fan is open
+//! the ring itself is inactive. Spec: docs/plugins/radial-adjust.md ("Switching the
+//! output"), docs/plugins/radial.md ("Fan folders").
 
 use serde_json::json;
 
 use super::gauge::invoke;
 use super::{
-    Choice, Effect, Input, Key, LEVEL_REPLY, LEVEL_TIMEOUT_MS, Level, LevelState, MAX_TARGETS,
-    Radial, Target, Timer,
+    Choice, Effect, FAN_SPRING_MS, FanBubble, FanView, Input, Key, LEVEL_REPLY, LEVEL_TIMEOUT_MS,
+    Level, LevelState, MAX_TARGETS, Radial, Target, Timer,
 };
+use crate::menu::{FanSize, Item, ItemAction, Labels};
+
+/// Where the fan's bubbles come from.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum FanKind {
+    /// The adjustable item's targets (`Gauge::targets`).
+    Output,
+    /// A fan folder: its label (the pill's title) and items.
+    Folder { label: String, items: Vec<Item> },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct FanState {
+    /// The ring item it grows out of.
+    pub(super) item: usize,
+    pub(super) kind: FanKind,
+    pub(super) hl: Option<usize>,
+    pub(super) full: bool,
+}
 
 /// What the fan made of an input.
 pub(super) enum Fan {
@@ -16,13 +38,31 @@ pub(super) enum Fan {
     Done,
     /// Handled by choosing with the held trigger: the hold is over.
     DoneEndHold,
+    /// A fan folder's item was chosen: run it and close the ring.
+    Run(Item),
+    /// Close the ring (the trigger again with nothing highlighted in a fan folder).
+    Close,
     /// Not the fan's: the ring handles it as usual.
     Pass(Input),
 }
 
+/// The fan's pill text for a target: its full name and level.
+fn target_pill(t: &Choice) -> String {
+    match (t.muted, t.percent) {
+        (true, _) => format!("{} · muted", t.description),
+        (false, Some(p)) => format!("{} · {p}", t.description),
+        (false, None) => t.description.clone(),
+    }
+}
+
 impl Radial {
     pub(super) fn fan_open(&self) -> bool {
-        self.gauge.as_ref().is_some_and(|g| g.view.fan)
+        self.fan.is_some()
+    }
+
+    /// The open fan is the output fan.
+    pub(super) fn output_fan_open(&self) -> bool {
+        self.fan.as_ref().is_some_and(|f| f.kind == FanKind::Output)
     }
 
     /// Two or more targets: the pill is a switch.
@@ -30,6 +70,72 @@ impl Radial {
         self.gauge
             .as_ref()
             .is_some_and(|g| g.view.targets.len() >= 2)
+    }
+
+    fn targets(&self) -> &[Choice] {
+        self.gauge
+            .as_ref()
+            .map_or(&[], |g| g.view.targets.as_slice())
+    }
+
+    fn fan_len(&self) -> usize {
+        match self.fan.as_ref().map(|f| &f.kind) {
+            Some(FanKind::Output) => self.targets().len(),
+            Some(FanKind::Folder { items, .. }) => items.len(),
+            None => 0,
+        }
+    }
+
+    fn fan_view(&self, f: &FanState) -> FanView {
+        let (bubbles, title, pill) = match &f.kind {
+            FanKind::Output => {
+                let ts = self.targets();
+                let bubbles = ts
+                    .iter()
+                    .map(|t| FanBubble {
+                        item: Item {
+                            label: t.name.clone(),
+                            icon: t.icon.clone(),
+                            action: ItemAction::Exec(String::new()),
+                            color: None,
+                            accent: None,
+                            favicon: None,
+                        },
+                        pill: target_pill(t),
+                        current: t.current,
+                    })
+                    .collect();
+                let title = ts.iter().find(|t| t.current).map_or_else(
+                    || "Choose an output".to_string(),
+                    |t| format!("{} · current", t.description),
+                );
+                (bubbles, title, true)
+            }
+            FanKind::Folder { label, items } => (
+                items
+                    .iter()
+                    .map(|i| FanBubble {
+                        item: i.clone(),
+                        pill: i.label.clone(),
+                        current: false,
+                    })
+                    .collect(),
+                label.clone(),
+                self.settings.labels != Labels::Never,
+            ),
+        };
+        FanView {
+            item: f.item,
+            bubbles,
+            hl: f.hl,
+            full: f.full,
+            title,
+            pill,
+        }
+    }
+
+    pub(super) fn emit_fan(&self, fx: &mut Vec<Effect>) {
+        fx.push(Effect::Fan(self.fan.as_ref().map(|f| self.fan_view(f))));
     }
 
     pub(super) fn on_targets(
@@ -53,14 +159,17 @@ impl Radial {
                 Vec::new()
             }
         };
-        if g.view.targets.len() < 2 {
-            g.view.fan = false;
-            g.view.fan_hl = None;
-        }
+        let few = g.view.targets.len() < 2;
         self.emit_gauge(fx);
+        if self.output_fan_open() {
+            if few {
+                self.fan = None;
+            }
+            self.emit_fan(fx);
+        }
     }
 
-    /// Show the fan (two or more targets). `false` = nothing to show.
+    /// Show the output fan (two or more targets). `false` = nothing to show.
     pub(super) fn open_fan(&mut self, fx: &mut Vec<Effect>) -> bool {
         if !self.can_fan() {
             return false;
@@ -68,62 +177,150 @@ impl Radial {
         let Some(g) = &mut self.gauge else {
             return false;
         };
-        g.view.fan = true;
         g.view.open = true;
-        g.view.fan_hl = None;
+        let item = g.view.item;
         // Cancel a pending leave: the dial stays open under the fan.
         self.gauge_timer += 1;
+        self.fan = Some(FanState {
+            item,
+            kind: FanKind::Output,
+            hl: None,
+            full: false,
+        });
         if self.settings.haptic_ticks {
             fx.push(Effect::Haptic(self.settings.tick_waveform));
         }
         self.emit_gauge(fx);
+        self.emit_fan(fx);
         true
     }
 
-    fn close_fan(&mut self, fx: &mut Vec<Effect>) {
-        if let Some(g) = &mut self.gauge {
-            g.view.fan = false;
-            g.view.fan_hl = None;
+    /// Open fan folder `item` of the ring. The volume dial closes and unpins (its pill
+    /// would sit under the fan). The caller plays the selection haptic.
+    pub(super) fn open_folder_fan(
+        &mut self,
+        item: usize,
+        label: String,
+        items: Vec<Item>,
+        size: FanSize,
+        fx: &mut Vec<Effect>,
+    ) {
+        if let Some(g) = &mut self.gauge
+            && (g.view.open || g.view.pinned)
+        {
+            g.view.open = false;
+            g.view.pinned = false;
+            self.emit_gauge(fx);
         }
-        self.emit_gauge(fx);
+        self.gauge_timer += 1;
+        self.fan = Some(FanState {
+            item,
+            kind: FanKind::Folder { label, items },
+            hl: None,
+            full: size == FanSize::Full,
+        });
+        self.emit_fan(fx);
+    }
+
+    /// While the trigger is held, the highlight moved: (re)start the spring timer when it
+    /// rests on a fan folder.
+    pub(super) fn spring(&mut self, h: Option<usize>, ring: &[Item], fx: &mut Vec<Effect>) {
+        self.spring_timer += 1;
+        if h.and_then(|i| ring.get(i))
+            .is_some_and(|i| matches!(i.action, ItemAction::Fan { .. }))
+        {
+            fx.push(Effect::After {
+                ms: FAN_SPRING_MS,
+                input: Box::new(Input::Due(Timer::FanSpring, self.spring_timer)),
+            });
+        }
+    }
+
+    /// The spring timer is due: open the fan folder still highlighted (and held).
+    pub(super) fn sprung(
+        &mut self,
+        id: u64,
+        hl: Option<usize>,
+        ring: &[Item],
+        fx: &mut Vec<Effect>,
+    ) {
+        if id != self.spring_timer || self.fan.is_some() {
+            return;
+        }
+        let Some((i, item)) = hl.and_then(|i| ring.get(i).map(|it| (i, it))) else {
+            return;
+        };
+        if let ItemAction::Fan { items, size } = &item.action {
+            if self.settings.haptic_ticks {
+                fx.push(Effect::Haptic(self.settings.select_waveform));
+            }
+            self.open_folder_fan(i, item.label.clone(), items.clone(), *size, fx);
+        }
+    }
+
+    fn close_fan(&mut self, fx: &mut Vec<Effect>) {
+        self.fan = None;
+        self.emit_fan(fx);
     }
 
     fn fan_highlight(&mut self, h: Option<usize>, fx: &mut Vec<Effect>) {
-        let Some(g) = &mut self.gauge else { return };
-        let h = h.filter(|j| *j < g.view.targets.len());
-        if h == g.view.fan_hl {
+        let n = self.fan_len();
+        let Some(f) = &mut self.fan else { return };
+        let h = h.filter(|j| *j < n);
+        if h == f.hl {
             return;
         }
-        g.view.fan_hl = h;
+        f.hl = h;
         if h.is_some() && self.settings.haptic_ticks {
             fx.push(Effect::Haptic(self.settings.tick_waveform));
         }
-        self.emit_gauge(fx);
+        self.emit_fan(fx);
     }
 
-    /// Wheel (clamped at the ends) or Tab (wraps): move the highlight, starting from the
-    /// current target when nothing is highlighted yet.
+    /// Wheel (clamped at the ends) or Tab (wraps): move the highlight. The first step
+    /// starts at the current target (output fan), or at the first / last item.
     fn fan_step(&mut self, delta: i32, wrap: bool, fx: &mut Vec<Effect>) {
-        let Some(g) = &self.gauge else { return };
-        let n = g.view.targets.len() as i32;
+        let n = self.fan_len() as i32;
+        let Some(f) = &self.fan else { return };
         if n == 0 || delta == 0 {
             return;
         }
-        let next = match g.view.fan_hl {
+        let next = match f.hl {
             Some(j) if wrap => (j as i32 + delta).rem_euclid(n),
             Some(j) => (j as i32 + delta).clamp(0, n - 1),
-            None => g.view.targets.iter().position(|t| t.current).unwrap_or(0) as i32,
+            None if f.kind == FanKind::Output => {
+                self.targets().iter().position(|t| t.current).unwrap_or(0) as i32
+            }
+            None if delta > 0 => 0,
+            None => n - 1,
         };
         self.fan_highlight(Some(next as usize), fx);
     }
 
-    /// Switch to target `j` (nothing to do for the current one) and fold the fan.
-    fn choose(&mut self, j: usize, fx: &mut Vec<Effect>) {
+    /// Choose bubble `j`: switch to that target and fold the fan, or hand back the fan
+    /// folder's item to run.
+    fn choose(&mut self, j: usize, fx: &mut Vec<Effect>) -> Fan {
+        if self.settings.haptic_ticks {
+            fx.push(Effect::Haptic(self.settings.select_waveform));
+        }
+        match self.fan.take().map(|f| f.kind) {
+            Some(FanKind::Folder { items, .. }) => match items.into_iter().nth(j) {
+                Some(item) => Fan::Run(item),
+                None => Fan::Done,
+            },
+            Some(FanKind::Output) => {
+                self.switch_target(j, fx);
+                Fan::Done
+            }
+            None => Fan::Done,
+        }
+    }
+
+    /// Switch the adjustable item to target `j` (nothing to do for the current one).
+    fn switch_target(&mut self, j: usize, fx: &mut Vec<Effect>) {
         let Some(mut g) = self.gauge.take() else {
             return;
         };
-        g.view.fan = false;
-        g.view.fan_hl = None;
         if let Some(t) = g.view.targets.get(j).cloned()
             && !t.current
         {
@@ -152,11 +349,20 @@ impl Radial {
                 input: Box::new(Input::Due(Timer::LevelTimeout, g.seq)),
             });
         }
-        if self.settings.haptic_ticks {
-            fx.push(Effect::Haptic(self.settings.select_waveform));
-        }
         self.gauge = Some(g);
         self.emit_gauge(fx);
+        self.emit_fan(fx);
+    }
+
+    /// The trigger pressed again (or `radial.open`) while the fan is open: choose what is
+    /// highlighted; with nothing highlighted a fan folder closes the ring, the output fan
+    /// leaves it to the ring (which closes: the volume has nothing to run).
+    fn fan_trigger(&mut self, input: Input, hl: Option<usize>, fx: &mut Vec<Effect>) -> Fan {
+        match hl {
+            Some(j) => self.choose(j, fx),
+            None if !self.output_fan_open() => Fan::Close,
+            None => Fan::Pass(input),
+        }
     }
 
     /// An input while the fan is open. `holding`: the trigger is still down;
@@ -168,7 +374,7 @@ impl Radial {
         on_trigger: bool,
         fx: &mut Vec<Effect>,
     ) -> Fan {
-        let hl = self.gauge.as_ref().and_then(|g| g.view.fan_hl);
+        let hl = self.fan.as_ref().and_then(|f| f.hl);
         match input {
             // The ring under the fan doesn't react.
             Input::Hover(_) | Input::Middle(_) => {}
@@ -177,37 +383,32 @@ impl Radial {
             Input::Key(Key::Tab) => self.fan_step(1, true, fx),
             Input::Key(Key::BackTab) => self.fan_step(-1, true, fx),
             Input::Key(Key::Select) => match hl {
-                Some(j) => self.choose(j, fx),
+                Some(j) => return self.choose(j, fx),
                 None => self.close_fan(fx),
             },
             Input::Click {
                 left: true,
                 target: Target::Choice(j),
-            } => self.choose(j, fx),
+            } => return self.choose(j, fx),
             // A click outside everything closes the ring, as usual.
             Input::Click {
                 left: true,
                 target: Target::Outside,
             } => return Fan::Pass(input),
+            // Esc, right click, the centre, a ring bubble (the fan's own too), the pill.
             Input::Key(Key::Escape) | Input::Click { .. } => self.close_fan(fx),
-            // Releasing the held trigger on a fan bubble chooses it.
+            // Releasing the held trigger on a fan bubble chooses it; anywhere else the fan
+            // stays open for a click.
             Input::Button { press: false, .. } if holding && on_trigger => {
-                if let Some(j) = hl {
-                    self.choose(j, fx);
-                }
-                return Fan::DoneEndHold;
+                return match hl.map(|j| self.choose(j, fx)) {
+                    Some(Fan::Run(item)) => Fan::Run(item),
+                    _ => Fan::DoneEndHold,
+                };
             }
-            // The trigger again: choose what is highlighted, else close the ring.
-            Input::Button { press: true, .. } if on_trigger && hl.is_some() => {
-                if let Some(j) = hl {
-                    self.choose(j, fx);
-                }
+            Input::Button { press: true, .. } if on_trigger => {
+                return self.fan_trigger(input, hl, fx);
             }
-            Input::Open { .. } if hl.is_some() => {
-                if let Some(j) = hl {
-                    self.choose(j, fx);
-                }
-            }
+            Input::Open { .. } => return self.fan_trigger(input, hl, fx),
             other => return Fan::Pass(other),
         }
         Fan::Done

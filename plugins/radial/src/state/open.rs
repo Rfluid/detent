@@ -1,11 +1,11 @@
 //! The open ring: hover, keys, clicks and the trigger while it is shown; selecting an item,
-//! entering and leaving folders, closing.
+//! entering and leaving folders, opening fan folders, closing.
 
 use super::fan::Fan;
-use super::{Effect, Input, Key, Radial, Ring, State, Target};
+use super::{Effect, Input, Key, Radial, Ring, State, Target, Timer};
 use crate::menu::{Item, ItemAction};
 
-/// What the adjustable item made of an input (see `Radial::adjustable`).
+/// What the fan or the adjustable item made of an input (see `Radial::adjustable`).
 enum Pre {
     /// Handled; the ring stays as it is.
     Keep,
@@ -13,7 +13,11 @@ enum Pre {
     EndHold,
     /// Select this item (the pill of a gauge with nothing to switch to).
     Select(usize),
-    /// Not the adjustable item's: the ring handles it.
+    /// A fan folder's item was chosen: run it, close the ring.
+    Run(Item),
+    /// Close the ring.
+    Close,
+    /// Not the fan's or the adjustable item's: the ring handles it.
     Go(Input),
 }
 
@@ -39,7 +43,8 @@ impl Radial {
         };
         let is_trigger = |c: &str| control.as_deref() == Some(c);
         let on_trigger = matches!(&input, Input::Button { control: c, .. } if is_trigger(c));
-        let input = match self.adjustable(input, hl, holding, on_trigger, fx) {
+        let ring = stack.last().map_or(&[][..], Vec::as_slice);
+        let input = match self.adjustable(input, hl, (holding, on_trigger), ring, fx) {
             Pre::Keep => return keep(stack, hl, holding, leased, control),
             Pre::EndHold => {
                 if leased {
@@ -48,6 +53,8 @@ impl Radial {
                 return keep(stack, hl, false, false, control);
             }
             Pre::Select(i) => return self.select(i, stack, leased, control, fx),
+            Pre::Run(item) => return self.run(&item.action, leased, fx),
+            Pre::Close => return self.close(leased, fx),
             Pre::Go(i) => i,
         };
         // The trigger again, or `radial.open` again: select what is highlighted, else
@@ -59,9 +66,8 @@ impl Radial {
             Input::Hover(_) if self.pinned() => keep(stack, hl, holding, leased, control),
             Input::Hover(h) => {
                 let h = h.filter(|i| *i < n);
-                self.highlight(hl, h, fx);
                 if h != hl {
-                    self.gauge_hover(h, fx);
+                    self.move_highlight(hl, h, holding, &stack, fx);
                 }
                 keep(stack, h, holding, leased, control)
             }
@@ -75,8 +81,7 @@ impl Radial {
                 if let Some(g) = &mut self.gauge {
                     g.view.pinned = false;
                 }
-                self.highlight(hl, Some(next), fx);
-                self.gauge_hover(Some(next), fx);
+                self.move_highlight(hl, Some(next), holding, &stack, fx);
                 keep(stack, Some(next), holding, leased, control)
             }
             Input::Key(Key::Select) => match hl {
@@ -123,6 +128,7 @@ impl Radial {
             },
             Input::Revoked { close: true } => {
                 self.gauge = None;
+                self.fan = None;
                 fx.push(Effect::Hide);
                 State::Closed
             }
@@ -133,21 +139,31 @@ impl Radial {
         }
     }
 
-    /// What the adjustable item takes before the ring: the fan's inputs while it is open,
-    /// the value and the provider's replies, Tab on the pinned gauge and the pill (both open
-    /// the fan; with nothing to switch to, the pill acts like its bubble).
+    /// What goes before the ring: the fan folder's spring timer, the fan's inputs while it
+    /// is open, the adjustable item's value and the provider's replies, Tab on the pinned
+    /// gauge and the pill (both open the output fan; with nothing to switch to, the pill
+    /// acts like its bubble). `(holding, on_trigger)`: the trigger is down / the input is
+    /// the trigger's button.
     fn adjustable(
         &mut self,
         input: Input,
         hl: Option<usize>,
-        holding: bool,
-        on_trigger: bool,
+        (holding, on_trigger): (bool, bool),
+        ring: &[Item],
         fx: &mut Vec<Effect>,
     ) -> Pre {
+        if let Input::Due(Timer::FanSpring, id) = input {
+            if holding {
+                self.sprung(id, hl, ring, fx);
+            }
+            return Pre::Keep;
+        }
         let input = if self.fan_open() {
             match self.fan_input(input, holding, on_trigger, fx) {
                 Fan::Done => return Pre::Keep,
                 Fan::DoneEndHold => return Pre::EndHold,
+                Fan::Run(item) => return Pre::Run(item),
+                Fan::Close => return Pre::Close,
                 Fan::Pass(i) => i,
             }
         } else {
@@ -198,12 +214,26 @@ impl Radial {
         Ok(())
     }
 
-    fn highlight(&self, old: Option<usize>, new: Option<usize>, fx: &mut Vec<Effect>) {
-        if new != old {
-            fx.push(Effect::Highlight(new));
-            if new.is_some() && self.settings.haptic_ticks {
-                fx.push(Effect::Haptic(self.settings.tick_waveform));
-            }
+    /// The highlight moves from `old` to `new` (hover or Tab): tick, the gauge's hover
+    /// timers, and while the trigger is held the fan folder's spring timer.
+    fn move_highlight(
+        &mut self,
+        old: Option<usize>,
+        new: Option<usize>,
+        holding: bool,
+        stack: &[Vec<Item>],
+        fx: &mut Vec<Effect>,
+    ) {
+        if new == old {
+            return;
+        }
+        fx.push(Effect::Highlight(new));
+        if new.is_some() && self.settings.haptic_ticks {
+            fx.push(Effect::Haptic(self.settings.tick_waveform));
+        }
+        self.gauge_hover(new, fx);
+        if holding {
+            self.spring(new, stack.last().map_or(&[][..], Vec::as_slice), fx);
         }
     }
 
@@ -261,16 +291,35 @@ impl Radial {
                     control,
                 }
             }
-            action => {
-                self.gauge = None;
-                fx.push(Effect::Hide);
+            // A fan folder opens its fan; like a folder it continues as click-to-select
+            // (springing it open while held keeps the hold, see `sprung`).
+            ItemAction::Fan { items, size } => {
+                self.open_folder_fan(i, item.label, items, size, fx);
                 if leased {
                     fx.push(Effect::ReleaseLease);
                 }
-                fx.push(Effect::Run(action.steps()));
-                State::Closed
+                State::Open {
+                    stack,
+                    hl: Some(i),
+                    holding: false,
+                    leased: false,
+                    control,
+                }
             }
+            action => self.run(&action, leased, fx),
         }
+    }
+
+    /// Run an item's action: the ring closes (the fan with it).
+    fn run(&mut self, action: &ItemAction, leased: bool, fx: &mut Vec<Effect>) -> State {
+        self.gauge = None;
+        self.fan = None;
+        fx.push(Effect::Hide);
+        if leased {
+            fx.push(Effect::ReleaseLease);
+        }
+        fx.push(Effect::Run(action.steps()));
+        State::Closed
     }
 
     /// Esc / right click / centre: leave the folder, or close at the top level.
@@ -302,6 +351,7 @@ impl Radial {
 
     fn close(&mut self, leased: bool, fx: &mut Vec<Effect>) -> State {
         self.gauge = None;
+        self.fan = None;
         fx.push(Effect::Hide);
         if leased {
             fx.push(Effect::ReleaseLease);

@@ -299,6 +299,22 @@ fn gauge_of(fx: &[Effect]) -> Option<Gauge> {
     })
 }
 
+/// The last fan effect: `Some((shown, highlighted))`, `None` if there is none.
+fn fan_of(fx: &[Effect]) -> Option<(bool, Option<usize>)> {
+    fx.iter().rev().find_map(|e| match e {
+        Effect::Fan(f) => Some((f.is_some(), f.as_ref().and_then(|f| f.hl))),
+        _ => None,
+    })
+}
+
+/// The fan drawn by the last fan effect.
+fn fan_view(fx: &[Effect]) -> Option<FanView> {
+    fx.iter().rev().find_map(|e| match e {
+        Effect::Fan(f) => f.clone(),
+        _ => None,
+    })
+}
+
 /// Open (press + release), answer the level request with `percent`.
 fn open_volume(r: &mut Radial, percent: u32) {
     r.handle(Input::Open {

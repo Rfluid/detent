@@ -134,7 +134,7 @@ fn lookup(dir: &Path, url: &str, now: SystemTime) -> Cached {
 fn for_each_item(s: &mut Settings, f: &mut impl FnMut(&mut Item)) {
     fn walk(items: &mut [Item], f: &mut impl FnMut(&mut Item)) {
         for i in items {
-            if let ItemAction::Folder(sub) = &mut i.action {
+            if let ItemAction::Folder(sub) | ItemAction::Fan { items: sub, .. } = &mut i.action {
                 walk(sub, f);
             }
             f(i);

@@ -1,8 +1,7 @@
 use std::f32::consts::PI;
 
-use super::dial::{
-    DIAL_START, DIAL_SWEEP, FAN_GAP, PILL_GAP, PILL_H, fan_centers, pill_rect, tick_angles,
-};
+use super::dial::{DIAL_START, DIAL_SWEEP, PILL_GAP, PILL_H, pill_rect, tick_angles};
+use super::fan::{FAN_GAP, fan_centers, fan_diameter, fan_pill_rect, fan_room};
 use super::notches;
 use super::paint::{arc, ease_out_cubic, fade, initials, keep_on_screen, on_circle, ticks};
 
@@ -70,6 +69,59 @@ fn the_fan_sits_outside_the_ring_centred_on_the_item() {
     // an item at 3 o'clock: the fan is to its right
     let right = fan_centers(1, PI / 2., ring, bubble, fd, c);
     assert!(close(right[0], (500. + r, 400.)));
+}
+
+#[test]
+fn fan_sizes_and_the_room_they_need() {
+    // small = 0.78 × the ring's bubble (the output fan's); full = the ring's own
+    assert_eq!(fan_diameter(48., false), 37.);
+    assert_eq!(fan_diameter(48., true), 48.);
+    assert!(fan_room(48.) > fan_room(37.));
+    // 8 items stay within half the ring at either size
+    for full in [false, true] {
+        let fd = fan_diameter(48., full);
+        let cs = fan_centers(8, 0., 84., 48., fd, (0., 0.));
+        let ang = |p: (f32, f32)| p.0.atan2(-p.1);
+        let span = ang(cs[7]) - ang(cs[0]);
+        assert!(span < PI, "span {span} at full = {full}");
+        // neighbours don't overlap
+        let gap = ((cs[1].0 - cs[0].0).powi(2) + (cs[1].1 - cs[0].1).powi(2)).sqrt();
+        assert!(gap >= fd + 9.9);
+    }
+}
+
+#[test]
+fn the_fan_pill_clears_every_fan_bubble() {
+    let vp = (1000., 800.);
+    let (ring, bubble, fd) = (84., 48., 37.);
+    let c = (500., 400.);
+    let r = ring + bubble / 2. + FAN_GAP + fd / 2.;
+    let clear = |rect: (f32, f32, f32, f32), cs: &[(f32, f32)]| {
+        cs.iter().all(|&(x, y)| {
+            let (nx, ny) = (
+                x.clamp(rect.0, rect.0 + rect.2),
+                y.clamp(rect.1, rect.1 + rect.3),
+            );
+            (x - nx).powi(2) + (y - ny).powi(2) >= (fd / 2. + 4.).powi(2) - 0.01
+        })
+    };
+    // straight out (an item at 3 o'clock): where the dial's pill would go
+    let cs = fan_centers(4, PI / 2., ring, bubble, fd, c);
+    let mid = on_circle(c, r, PI / 2.);
+    let rect = fan_pill_rect(mid, (1., 0.), fd, 120., vp, &cs);
+    assert_eq!(rect, pill_rect(mid, (1., 0.), fd, 120., vp));
+    assert!(clear(rect, &cs));
+    // a diagonal item (the arc's middle is a gap between bubbles): pushed out to clear
+    let a = 0.75 * PI;
+    let cs = fan_centers(4, a, ring, bubble, fd, c);
+    let rect = fan_pill_rect(on_circle(c, r, a), (a.sin(), -a.cos()), fd, 120., vp, &cs);
+    assert!(clear(rect, &cs), "{rect:?}");
+    // at the right edge the pill can't go further right: it goes below instead
+    let c = (850., 400.);
+    let cs = fan_centers(4, PI / 2., ring, bubble, fd, c);
+    let rect = fan_pill_rect(on_circle(c, r, PI / 2.), (1., 0.), fd, 120., vp, &cs);
+    assert!(clear(rect, &cs), "{rect:?}");
+    assert!(rect.0 + rect.2 <= vp.0 - 4.);
 }
 
 #[test]

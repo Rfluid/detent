@@ -24,13 +24,17 @@
 //! of outputs (`dial`). The wheel / thumbwheel arrive here as `wl_pointer.axis` (Detent
 //! never diverts wheels), are turned into whole notches and sent as `Input::Scroll`.
 //!
-//! Layout: `render` draws the ring, `dial` the adjustable item, `paint` holds the shared
-//! drawing helpers, `motion` the transition timing, `window` opens the surface.
+//! Fan (`fan`): the outputs, or a fan folder's items, as bubbles on an arc outside the
+//! ring, growing out of their ring item; the ring goes faint meanwhile.
+//!
+//! Layout: `render` draws the ring, `dial` the adjustable item, `fan` the fan, `paint` holds
+//! the shared drawing helpers, `motion` the transition timing, `window` opens the surface.
 //!
 //! Theme: `theme = "system"` follows the desktop's light/dark preference, which GPUI reads
 //! from the XDG portal (`org.freedesktop.appearance color-scheme`) and keeps current.
 
 mod dial;
+mod fan;
 mod motion;
 mod paint;
 mod render;
@@ -48,7 +52,7 @@ use gpui::{
 
 use crate::geometry::{Hit, hit};
 use crate::menu::{Colors, Labels, Layout};
-use crate::state::{Gauge, Input, Key, Ring, Target};
+use crate::state::{FanView, Gauge, Input, Key, Ring, Target};
 
 pub use motion::{Close, close_total_ms};
 pub use window::{open, warm_up};
@@ -85,6 +89,8 @@ pub struct MenuView {
     swapped: bool,
     /// The overlay is closing: (when, the highlighted bubble travels into the centre).
     closing: Option<(Instant, bool)>,
+    /// Closing on a fan item: that fan bubble travels into the centre (not the ring's).
+    closing_fan: Option<usize>,
     /// The cursor position the ring is centred on (`None` = not known yet: draw nothing).
     center: Option<Point<Pixels>>,
     /// The centre actually drawn (after keeping the ring on screen), for hit tests.
@@ -98,10 +104,12 @@ pub struct MenuView {
     pill_rect: Option<(f32, f32, f32, f32)>,
     /// The cursor is over the pill (accent edge when it opens a fan).
     pill_hot: bool,
+    /// The open fan (from the state machine).
+    fan: Option<FanView>,
     /// When the fan opened (grow animation).
     fan_opened_at: Option<Instant>,
-    /// The fan going back into its bubble: (the gauge it belonged to, when it started).
-    fan_leaving: Option<(Gauge, Instant)>,
+    /// The fan going back into its bubble: (the fan, when it started).
+    fan_leaving: Option<(FanView, Instant)>,
     /// The fan bubbles as drawn (centres, diameter), for hit tests.
     fan_centers: Vec<(f32, f32)>,
     fan_d: f32,
@@ -132,6 +140,7 @@ impl MenuView {
         self.set_highlight(None);
         self.hover = None;
         self.pill_rect = None;
+        self.fan = None;
         self.fan_centers.clear();
         self.fan_leaving = None;
     }
@@ -139,31 +148,48 @@ impl MenuView {
     /// Start closing: collapse into the centre (`selected`: the highlighted bubble travels
     /// into it). The caller removes the surface after `close_total_ms`.
     pub fn start_close(&mut self, selected: bool) {
-        self.closing = Some((Instant::now(), selected && self.highlighted.is_some()));
+        // A fan item chosen: it travels into the centre; else the highlighted ring bubble.
+        self.closing_fan = self.fan.as_ref().and_then(|f| f.hl).filter(|_| selected);
+        let travels = match &self.fan {
+            Some(_) => self.closing_fan.is_some(),
+            None => self.highlighted.is_some(),
+        };
+        self.closing = Some((Instant::now(), selected && travels));
         self.pill_rect = None;
         self.fan_centers.clear();
     }
 
     pub fn set_gauge(&mut self, g: Option<Gauge>) {
-        let was_fan = self.gauge.as_ref().is_some_and(|g| g.fan);
-        let fan = g.as_ref().is_some_and(|g| g.fan);
-        let open = g.as_ref().is_some_and(|g| g.open);
-        if fan && !was_fan {
-            self.fan_opened_at = None;
-            self.fan_leaving = None;
-        }
-        if was_fan && !fan && self.animation_ms > 0 {
-            self.fan_leaving = self.gauge.clone().map(|old| (old, Instant::now()));
-        }
-        if !fan {
-            self.fan_centers.clear();
-            self.hover_choice = None;
-        }
-        if !open || fan {
+        if !g.as_ref().is_some_and(|g| g.open) {
             self.pill_rect = None;
             self.pill_hot = false;
         }
         self.gauge = g;
+    }
+
+    /// Show, update or fold the fan. A new fan grows out of its item; a folded one goes
+    /// back into it.
+    pub fn set_fan(&mut self, f: Option<FanView>) {
+        let old = self.fan.as_ref().map(|f| f.item);
+        match (&f, old) {
+            (Some(n), o) if o != Some(n.item) => {
+                self.fan_opened_at = None;
+                self.fan_leaving = None;
+            }
+            (None, Some(_)) if self.animation_ms > 0 => {
+                self.fan_leaving = self.fan.take().map(|old| (old, Instant::now()));
+            }
+            _ => {}
+        }
+        if f.is_some() {
+            // The fan has its own pill.
+            self.pill_rect = None;
+            self.pill_hot = false;
+        } else {
+            self.fan_centers.clear();
+            self.hover_choice = None;
+        }
+        self.fan = f;
     }
 
     /// From the state machine (hover or Tab). Restarts the tooltip delay on change.

@@ -56,6 +56,12 @@ pub(super) fn out_ms(animation_ms: u32) -> u32 {
     animation_ms * 5 / 8
 }
 
+/// A fan growing out of its item: as long as the ring's opening (160). It folds back in
+/// `out_ms`.
+pub(super) fn fan_ms(animation_ms: u32) -> u32 {
+    animation_ms
+}
+
 /// How long the overlay stays up after a close: the bubbles' collapse, then the centre's
 /// (it starts at ¾ of the collapse and ends ⅓ after it; the selection's hub flash ends
 /// at the same time). 0 = close at once.
@@ -164,6 +170,8 @@ mod tests {
             (close_ms(160), out_ms(160), close_total_ms(160)),
             (120, 100, 160)
         );
+        // the fan opens like the ring and folds like a ring leaving
+        assert_eq!((fan_ms(160), fan_ms(0)), (160, 0));
         assert_eq!(close_total_ms(0), 0);
     }
 
