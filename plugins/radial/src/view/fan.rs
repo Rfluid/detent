@@ -1,7 +1,8 @@
 //! The fan (design: Nexus page `pag_90BLOAlfcFUW`): one bubble per choice on an arc just
-//! outside the ring, centred on the ring item it grows out of, and one pill outward of the
-//! arc's middle. Drawn the same for both sources (the adjustable item's outputs, a fan
-//! folder's items); the state machine says what each bubble shows and what the pill says.
+//! outside the ring, centred on the ring item it grows out of. Drawn the same for both
+//! sources (the adjustable item's outputs, a fan folder's items); the state machine says
+//! what each bubble shows and how they are named: the output fan's one pill outward of the
+//! arc's middle, or a fan folder's per-bubble tooltips (`FanLabel`).
 
 use std::time::Instant;
 
@@ -11,8 +12,10 @@ use super::MenuView;
 use super::dial::{At, PILL_GAP, PILL_H, pill, pill_rect, pill_width};
 use super::motion;
 use super::paint::{content, ease_out_cubic, edged, on_circle, soft_shadow};
+use super::render::label;
 use crate::icon::Icon;
-use crate::state::FanView;
+use crate::menu::Labels;
+use crate::state::{FanLabel, FanView};
 
 /// Ring bubbles → fan bubbles (clears the dial's ticks).
 pub(super) const FAN_GAP: f32 = 18.;
@@ -163,19 +166,60 @@ impl MenuView {
         }
         self.fan_centers = centers;
         self.fan_d = fd;
-        if q >= 1.0 && f.pill {
-            let text = match f.hl.and_then(|j| f.bubbles.get(j)) {
-                Some(b) => b.pill.clone(),
-                None => f.title.clone(),
-            };
-            let r = ring + bubble / 2. + FAN_GAP + fd / 2.;
-            let mid = on_circle(center, r, at.a);
-            // Raw device names run long ("Core Ultra … HDMI / DisplayPort 1 Output (Stereo)").
-            let w = pill_width(window, &text, 0, FAN_PILL_MAX_W.min(vp.0 - 8.));
-            let rect = fan_pill_rect(mid, at.dir, fd, w, vp, &self.fan_centers);
-            root = root.child(pill(rect, text, false, false, false, &self.colors));
+        if q < 1.0 {
+            return root;
         }
-        root
+        match &f.label {
+            FanLabel::Pill { title } => {
+                let text = match f.hl.and_then(|j| f.bubbles.get(j)) {
+                    Some(b) => b.pill.clone(),
+                    None => title.clone(),
+                };
+                let r = ring + bubble / 2. + FAN_GAP + fd / 2.;
+                let mid = on_circle(center, r, at.a);
+                // Raw device names run long ("Core Ultra … HDMI / DisplayPort 1 Output (Stereo)").
+                let w = pill_width(window, &text, 0, FAN_PILL_MAX_W.min(vp.0 - 8.));
+                let rect = fan_pill_rect(mid, at.dir, fd, w, vp, &self.fan_centers);
+                root.child(pill(rect, text, false, false, false, &self.colors))
+            }
+            FanLabel::Tooltip => self.fan_tooltip(window, root, f, center, (fd, vp)),
+            FanLabel::None => root,
+        }
+    }
+
+    /// A fan folder's highlighted bubble names itself with the ring's own tooltip, on its
+    /// outer side, once it has been highlighted for `tooltip_ms` (`labels = "hover"`) or
+    /// at once (`"always"`).
+    fn fan_tooltip(
+        &self,
+        window: &mut Window,
+        root: Div,
+        f: &FanView,
+        center: (f32, f32),
+        (fd, vp): (f32, (f32, f32)),
+    ) -> Div {
+        let Some((b, &(x, y))) =
+            f.hl.and_then(|j| f.bubbles.get(j).zip(self.fan_centers.get(j)))
+        else {
+            return root;
+        };
+        let due = self.labels == Labels::Always
+            || self.fan_hl_at.elapsed().as_millis() >= u128::from(self.tooltip_ms);
+        if !due {
+            window.request_animation_frame();
+            return root;
+        }
+        let (dx, dy) = (x - center.0, y - center.1);
+        let len = dx.hypot(dy).max(1.);
+        root.child(label(
+            &b.item,
+            (x, y),
+            (dx / len, dy / len),
+            fd,
+            vp,
+            self.colors,
+            true,
+        ))
     }
 
     /// One fan bubble of diameter `dd` centred on `pos`, at opacity `o`.

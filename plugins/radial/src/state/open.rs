@@ -294,7 +294,7 @@ impl Radial {
             // A fan folder opens its fan; like a folder it continues as click-to-select
             // (springing it open while held keeps the hold, see `sprung`).
             ItemAction::Fan { items, size } => {
-                self.open_folder_fan(i, item.label, items, size, fx);
+                self.open_folder_fan(i, items, size, fx);
                 if leased {
                     fx.push(Effect::ReleaseLease);
                 }

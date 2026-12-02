@@ -60,7 +60,7 @@ fn open_fan(r: &mut Radial) {
     assert_eq!(fan_of(&fx), Some((true, None)));
     let f = fan_view(&fx).unwrap_or_else(|| panic!("fan"));
     assert_eq!(f.item, 0);
-    assert!(!f.full && f.pill);
+    assert!(!f.full && matches!(f.label, FanLabel::Pill { .. }));
 }
 
 #[test]
@@ -76,7 +76,12 @@ fn the_pill_opens_the_fan_and_a_choice_switches_the_output() {
     // the pill names the hovered output: its full name and level
     let f = fan_view(&fx).unwrap_or_else(|| panic!("fan"));
     assert_eq!(f.bubbles[0].pill, "Output device 0 · 10");
-    assert_eq!(f.title, "Output device 1 · current");
+    assert_eq!(
+        f.label,
+        FanLabel::Pill {
+            title: "Output device 1 · current".into()
+        }
+    );
     assert!(f.bubbles[1].current);
     let fx = r.handle(click(Target::Choice(0)));
     let calls = invoked(&fx);
@@ -250,8 +255,9 @@ fn a_fan_folder_opens_its_fan_and_an_item_runs_and_closes() {
     // opening it is a selection: the select haptic
     assert_eq!(fx[0], Effect::Haptic(1));
     let f = fan_view(&fx).unwrap_or_else(|| panic!("fan"));
-    assert_eq!((f.item, f.full, f.pill), (2, true, true));
-    assert_eq!(f.title, "Media");
+    assert_eq!((f.item, f.full), (2, true));
+    // each fan item names itself next to it; the folder's own name isn't shown
+    assert_eq!(f.label, FanLabel::Tooltip);
     let labels: Vec<_> = f.bubbles.iter().map(|b| b.pill.as_str()).collect();
     assert_eq!(labels, ["Previous", "Play", "Next"]);
     assert!(f.bubbles.iter().all(|b| !b.current));
@@ -461,5 +467,27 @@ fn labels_never_hides_the_fan_folder_pill() {
     r.handle(Input::Cursor(at()));
     r.handle(Input::Hover(Some(2)));
     let fx = r.handle(click(Target::Item(2)));
-    assert!(fan_view(&fx).is_some_and(|f| !f.pill));
+    assert!(fan_view(&fx).is_some_and(|f| f.label == FanLabel::None));
+}
+
+#[test]
+fn folding_a_sprung_fan_ends_the_hold_so_it_stays_folded() {
+    let mut r = open_fan_ring(Some("thumb"));
+    let spring = due(&r.handle(Input::Hover(Some(2))));
+    r.handle(spring);
+    // still holding: clicking the folder's button folds the fan and ends the hold
+    let fx = r.handle(click(Target::Item(2)));
+    assert_eq!(fan_of(&fx), Some((false, None)));
+    assert!(fx.contains(&Effect::ReleaseLease));
+    // releasing the trigger over the button afterwards doesn't open it again
+    assert!(r.handle(thumb(false)).is_empty());
+    assert!(r.is_open());
+    // not held: clicking the button again folds an open fan, and once more reopens it
+    let mut r = open_fan_ring(None);
+    open_media(&mut r);
+    assert_eq!(
+        fan_of(&r.handle(click(Target::Item(2)))),
+        Some((false, None))
+    );
+    open_media(&mut r);
 }

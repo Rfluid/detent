@@ -30,8 +30,8 @@ use crate::menu::{Item, Settings, Step};
 use fan::FanState;
 use gauge::GaugeState;
 
-/// Hover time on an adjustable item before its gauge opens (a click or scroll opens it
-/// at once).
+/// Default hover time on an adjustable item before its gauge opens (`dial_ms`; a click
+/// or scroll opens it at once).
 pub const GAUGE_HOVER_MS: u32 = 120;
 /// After the cursor leaves an unpinned gauge: it closes this much later (moving back in
 /// time keeps it, so crossing the gap to the card doesn't flicker).
@@ -117,10 +117,21 @@ pub struct FanView {
     pub hl: Option<usize>,
     /// Bubbles at the ring's own size (`fan_size = "full"`), else 0.78×.
     pub full: bool,
-    /// The pill's text while nothing is highlighted.
-    pub title: String,
-    /// Show the pill (`labels = "never"` hides a fan folder's).
-    pub pill: bool,
+    /// How the fan names its bubbles.
+    pub label: FanLabel,
+}
+
+/// How a fan names its bubbles.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FanLabel {
+    /// One pill outward of the arc's middle (the output fan): `title` while nothing is
+    /// highlighted, else the highlighted bubble's `pill` text (full device names).
+    Pill { title: String },
+    /// The highlighted bubble's own tooltip next to it, like a ring bubble's (fan folders;
+    /// `labels` and `tooltip_ms` apply). The folder's own name isn't shown.
+    Tooltip,
+    /// Nothing (`labels = "never"`).
+    None,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

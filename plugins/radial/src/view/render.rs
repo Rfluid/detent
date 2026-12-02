@@ -473,8 +473,9 @@ fn disc((x, y): (f32, f32), d: f32, fill: u32, o: f32, c: &Colors) -> Div {
     )
 }
 
-/// A label pill outside its bubble, on the side facing away from the centre.
-fn label(
+/// A label pill outside its bubble, on the side facing away from the centre (ring bubbles,
+/// and a fan folder's bubbles).
+pub(super) fn label(
     item: &Item,
     (bx, by): (f32, f32),
     (dx, dy): (f32, f32),
