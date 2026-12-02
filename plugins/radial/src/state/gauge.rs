@@ -4,8 +4,8 @@
 use serde_json::json;
 
 use super::{
-    Effect, GAUGE_HOVER_MS, GAUGE_LEAVE_MS, Gauge, Input, LEVEL_REPLY, LEVEL_TIMEOUT_MS, Level,
-    LevelState, Radial, TARGETS_REPLY, Target, Timer,
+    Effect, GAUGE_LEAVE_MS, Gauge, Input, LEVEL_REPLY, LEVEL_TIMEOUT_MS, Level, LevelState, Radial,
+    TARGETS_REPLY, Target, Timer,
 };
 use crate::menu::{Adjust, Item, ItemAction, Step};
 
@@ -99,7 +99,7 @@ impl Radial {
         let on = h == Some(g.view.item);
         if on && !g.view.open {
             fx.push(Effect::After {
-                ms: GAUGE_HOVER_MS,
+                ms: self.settings.dial_ms,
                 input: Box::new(Input::Due(Timer::GaugeHover, self.gauge_timer)),
             });
         } else if !on && g.view.open && !g.view.pinned {

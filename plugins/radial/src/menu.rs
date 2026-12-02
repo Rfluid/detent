@@ -188,8 +188,12 @@ pub struct Settings {
     pub tick_waveform: u8,
     pub select_waveform: u8,
     pub labels: Labels,
-    /// Hover time before the tooltip shows (`labels = "hover"`).
+    /// Hover time before a tooltip shows (`labels = "hover"`): ring bubbles and fan folder
+    /// items.
     pub tooltip_ms: u32,
+    /// Hover time before an adjustable item's dial opens (number, ticks and the pill
+    /// naming the output). A click or scroll opens it at once.
+    pub dial_ms: u32,
     pub theme: Theme,
     /// Both palettes, with `colors = { ... }` overrides applied to each.
     pub light: Colors,
@@ -212,6 +216,7 @@ impl Default for Settings {
             select_waveform: 1, // damp-state-change
             labels: Labels::Hover,
             tooltip_ms: 500,
+            dial_ms: crate::state::GAUGE_HOVER_MS,
             theme: Theme::System,
             light: Colors::LIGHT,
             dark: Colors::DARK,
