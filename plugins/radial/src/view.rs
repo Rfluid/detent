@@ -108,6 +108,8 @@ pub struct MenuView {
     fan: Option<FanView>,
     /// When the fan opened (grow animation).
     fan_opened_at: Option<Instant>,
+    /// When the fan's highlight last changed (a fan folder's tooltip delay).
+    fan_hl_at: Instant,
     /// The fan going back into its bubble: (the fan, when it started).
     fan_leaving: Option<(FanView, Instant)>,
     /// The fan bubbles as drawn (centres, diameter), for hit tests.
@@ -171,6 +173,9 @@ impl MenuView {
     /// back into it.
     pub fn set_fan(&mut self, f: Option<FanView>) {
         let old = self.fan.as_ref().map(|f| f.item);
+        if f.as_ref().map(|f| f.hl) != self.fan.as_ref().map(|f| f.hl) {
+            self.fan_hl_at = Instant::now();
+        }
         match (&f, old) {
             (Some(n), o) if o != Some(n.item) => {
                 self.fan_opened_at = None;

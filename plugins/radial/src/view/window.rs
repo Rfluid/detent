@@ -148,6 +148,7 @@ pub fn open(
                 pill_hot: false,
                 fan: None,
                 fan_opened_at: None,
+                fan_hl_at: std::time::Instant::now(),
                 fan_leaving: None,
                 fan_centers: Vec::new(),
                 fan_d: 0.,

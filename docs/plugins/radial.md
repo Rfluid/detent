@@ -75,7 +75,7 @@ What the user does (both styles work at once; there is no mode setting):
 | click outside the ring | close |
 | Tab / Shift+Tab | highlight the next bubble clockwise / anticlockwise |
 | Enter / Space | select the highlighted bubble |
-| on an adjustable bubble (volume) | hover 120 ms: the dial opens; wheel / thumbwheel / ↑ ↓: change it; middle click: mute; click (or hold-release): pin; click its pill: choose the output, see [radial-adjust.md](radial-adjust.md) |
+| on an adjustable bubble (volume) | hover 120 ms (`dial_ms`): the dial opens; wheel / thumbwheel / ↑ ↓: change it; middle click: mute; click (or hold-release): pin; click its pill: choose the output, see [radial-adjust.md](radial-adjust.md) |
 | on a fan folder | select it (click, Enter, trigger again, release the held trigger on it): its fan opens; holding the trigger, rest on it 250 ms: the fan springs open and the hold continues into it; see "Fan folders" |
 
 Logitech's pages don't say what clicking outside, right clicking or pressing the panel again
@@ -153,7 +153,8 @@ path; with `WAYLAND_DEBUG=1` it traces the protocol.
 | `theme` | `"system"` | `system` (follow the desktop's light/dark), `light` (Actions Ring look) or `dark` |
 | `colors` | | override colours in both palettes: `bubble, icon, accent, accent_icon, center, center_icon, label_bg, label_text, track` (gauge track), `edge` (hairline; `#00000000` = none), `shadow` as `#rgb`, `#rrggbb`, `#rrggbbaa` |
 | `labels` | `"hover"` | `hover`: tooltip next to the highlighted bubble once it has been highlighted (hover or Tab) for `tooltip_ms`; `never`; `always` (all names, no delay) |
-| `tooltip_ms` | `500` | hover time before the tooltip shows (0–5000) |
+| `tooltip_ms` | `500` | hover (or Tab) time before a tooltip shows, for ring bubbles and fan folder items (0–5000) |
+| `dial_ms` | `120` | hover time before an adjustable item's dial opens with its pill (0–5000; a click or scroll opens it at once) |
 | `animation_ms` | `160` | opening; closing and leaving a ring are shorter (¾ and ⅝ of it) (0 = all off) |
 | `favicons` | `true` | web items without an icon of their own show their site's favicon (see "Favicons") |
 | `haptic_ticks` | `true` | haptic pulse on item change (waveform 4 *subtle-collision*) and selection (1 *damp-state-change*), as Options+ does |
@@ -253,17 +254,20 @@ Decisions (2026-12-01):
   97 px small, 108 px full at medium size) and shifts just enough near an edge, as for the
   volume. The fan always grows straight out of its button (owner's choice over turning the
   arc away from the edge).
-- **Pill:** one pill outward of the arc's middle, like the output fan's: the folder's label,
-  or the highlighted item's at once. It moves further out (above / below when a screen
-  edge is in the way) until it clears every bubble. `labels = "never"` hides it; the ring's
-  own labels are hidden while a fan is open.
+- **Labels:** each fan item names itself: the highlighted bubble gets the ring's own
+  tooltip on its outer side, after `tooltip_ms` (`labels = "hover"`) or at once
+  (`"always"`); `"never"` shows none. The folder's name isn't shown while its fan is open,
+  and neither are the ring's labels. (The output fan keeps its one pill at the arc's middle,
+  for the full device names; that pill moves out until it clears every bubble.) Changed
+  2026-12-01 after trying it: one shared pill made every item's name appear in the same
+  place.
 - **Haptics:** 1 when the fan opens (a selection), 4 on each fan highlight, 1 on selecting.
 
 | Input while a fan folder is open | Effect |
 |---|---|
 | hover a fan bubble / wheel / Tab, Shift+Tab | highlight it (tick); the wheel stops at the ends, Tab wraps; the first Tab takes the first item, Shift+Tab the last |
 | click it, Enter / Space, release the held trigger on it, press the trigger again | run it and close the ring, like a ring item |
-| Esc, right click, the centre ←, the folder's own button, another ring bubble | fold the fan; nothing runs |
+| Esc, right click, the centre ←, the folder's own button, another ring bubble | fold the fan; nothing runs; a hold still going ends (releasing it later over the button doesn't reopen the fan) |
 | the trigger again with nothing highlighted, a click outside everything | close the ring |
 | hover the ring, middle click | nothing (the ring doesn't react under a fan) |
 
@@ -324,7 +328,7 @@ and goes back into it. Arriving eases out, leaving eases in and is shorter.
 | Close (Esc, right click, outside, ×, trigger again) | bubbles slide in and shrink into the centre; the centre closes last | 120 ms, overlay gone at 160 ms |
 | Select | the chosen bubble travels into the centre, which flashes the accent and closes | 120 + 40 ms |
 | Folder / back | the old ring collapses (100 ms), the centre dips and swaps × ↔ ←, the new ring grows (160 ms) | 260 ms |
-| Fan opens (outputs or a fan folder) | the bubbles grow out of their ring item (from 0.6× size, fading in); the pill follows | 160 ms ease-out (`animation_ms`) |
+| Fan opens (outputs or a fan folder) | the bubbles grow out of their ring item (from 0.6× size, fading in); labels follow | 160 ms ease-out (`animation_ms`) |
 | Fan folded (Esc, ←, its button, …) | the bubbles go back into their ring item | 100 ms ease-in |
 | Fan item selected | the chosen fan bubble travels into the centre, which flashes and closes; the rest of the fan folds into its item as the ring collapses | 120 + 40 ms |
 | Close with a fan open | the fan folds into its item while the ring collapses | 120 ms |

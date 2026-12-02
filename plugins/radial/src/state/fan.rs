@@ -9,8 +9,8 @@ use serde_json::json;
 
 use super::gauge::invoke;
 use super::{
-    Choice, Effect, FAN_SPRING_MS, FanBubble, FanView, Input, Key, LEVEL_REPLY, LEVEL_TIMEOUT_MS,
-    Level, LevelState, MAX_TARGETS, Radial, Target, Timer,
+    Choice, Effect, FAN_SPRING_MS, FanBubble, FanLabel, FanView, Input, Key, LEVEL_REPLY,
+    LEVEL_TIMEOUT_MS, Level, LevelState, MAX_TARGETS, Radial, Target, Timer,
 };
 use crate::menu::{FanSize, Item, ItemAction, Labels};
 
@@ -19,8 +19,8 @@ use crate::menu::{FanSize, Item, ItemAction, Labels};
 pub(super) enum FanKind {
     /// The adjustable item's targets (`Gauge::targets`).
     Output,
-    /// A fan folder: its label (the pill's title) and items.
-    Folder { label: String, items: Vec<Item> },
+    /// A fan folder's items.
+    Folder { items: Vec<Item> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,7 +87,7 @@ impl Radial {
     }
 
     fn fan_view(&self, f: &FanState) -> FanView {
-        let (bubbles, title, pill) = match &f.kind {
+        let (bubbles, label) = match &f.kind {
             FanKind::Output => {
                 let ts = self.targets();
                 let bubbles = ts
@@ -109,9 +109,10 @@ impl Radial {
                     || "Choose an output".to_string(),
                     |t| format!("{} · current", t.description),
                 );
-                (bubbles, title, true)
+                (bubbles, FanLabel::Pill { title })
             }
-            FanKind::Folder { label, items } => (
+            // Each item names itself, like a ring bubble; the folder's name goes away.
+            FanKind::Folder { items } => (
                 items
                     .iter()
                     .map(|i| FanBubble {
@@ -120,8 +121,11 @@ impl Radial {
                         current: false,
                     })
                     .collect(),
-                label.clone(),
-                self.settings.labels != Labels::Never,
+                if self.settings.labels == Labels::Never {
+                    FanLabel::None
+                } else {
+                    FanLabel::Tooltip
+                },
             ),
         };
         FanView {
@@ -129,8 +133,7 @@ impl Radial {
             bubbles,
             hl: f.hl,
             full: f.full,
-            title,
-            pill,
+            label,
         }
     }
 
@@ -200,7 +203,6 @@ impl Radial {
     pub(super) fn open_folder_fan(
         &mut self,
         item: usize,
-        label: String,
         items: Vec<Item>,
         size: FanSize,
         fx: &mut Vec<Effect>,
@@ -215,7 +217,7 @@ impl Radial {
         self.gauge_timer += 1;
         self.fan = Some(FanState {
             item,
-            kind: FanKind::Folder { label, items },
+            kind: FanKind::Folder { items },
             hl: None,
             full: size == FanSize::Full,
         });
@@ -254,13 +256,17 @@ impl Radial {
             if self.settings.haptic_ticks {
                 fx.push(Effect::Haptic(self.settings.select_waveform));
             }
-            self.open_folder_fan(i, item.label.clone(), items.clone(), *size, fx);
+            self.open_folder_fan(i, items.clone(), *size, fx);
         }
     }
 
-    fn close_fan(&mut self, fx: &mut Vec<Effect>) {
+    /// Fold the fan (Esc, right click, the centre, a ring bubble, Enter with nothing
+    /// highlighted). If the trigger is still held, the hold ends too: releasing it later
+    /// over the folder's button must not select it again (that reopened the fan).
+    fn fold(&mut self, holding: bool, fx: &mut Vec<Effect>) -> Fan {
         self.fan = None;
         self.emit_fan(fx);
+        if holding { Fan::DoneEndHold } else { Fan::Done }
     }
 
     fn fan_highlight(&mut self, h: Option<usize>, fx: &mut Vec<Effect>) {
@@ -384,7 +390,7 @@ impl Radial {
             Input::Key(Key::BackTab) => self.fan_step(-1, true, fx),
             Input::Key(Key::Select) => match hl {
                 Some(j) => return self.choose(j, fx),
-                None => self.close_fan(fx),
+                None => return self.fold(holding, fx),
             },
             Input::Click {
                 left: true,
@@ -396,7 +402,7 @@ impl Radial {
                 target: Target::Outside,
             } => return Fan::Pass(input),
             // Esc, right click, the centre, a ring bubble (the fan's own too), the pill.
-            Input::Key(Key::Escape) | Input::Click { .. } => self.close_fan(fx),
+            Input::Key(Key::Escape) | Input::Click { .. } => return self.fold(holding, fx),
             // Releasing the held trigger on a fan bubble chooses it; anywhere else the fan
             // stays open for a click.
             Input::Button { press: false, .. } if holding && on_trigger => {
