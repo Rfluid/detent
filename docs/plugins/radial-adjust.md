@@ -34,7 +34,7 @@ The look is design P-A, "the bubble is the dial" (Nexus pages `pag_CYTi6XEBnNvp`
   **dial** hugs the bubble: a 270° arc open at the bottom like a knob, 0 at 7:30 and the
   maximum at 4:30. At rest it is grey; it takes the accent while the bubble is highlighted,
   pinned or its fan is open. Muted: faint, and the bubble shows the muted speaker glyph.
-- **Hover the bubble for 120 ms** (or scroll on it, or click it): the dial opens. The
+- **Hover the bubble for 120 ms** (`dial_ms`; or scroll on it, or click it): the dial opens. The
   bubble shows the **value as a number** instead of its glyph, **ticks** appear every 10 of
   the maximum (where the mouse gives a haptic tick; above 100 a bright mark sits at 100), and
   a **pill** outside the ring (above a bubble at 12 o'clock, beside one at 3 or 9) names

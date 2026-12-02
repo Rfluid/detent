@@ -339,6 +339,9 @@ impl Settings {
         if let Some(t) = v.get("tooltip_ms").and_then(Value::as_u64) {
             s.tooltip_ms = t.min(5000) as u32;
         }
+        if let Some(t) = v.get("dial_ms").and_then(Value::as_u64) {
+            s.dial_ms = t.min(5000) as u32;
+        }
         if let Some(a) = v.get("animation_ms").and_then(Value::as_u64) {
             s.animation_ms = a.min(1000) as u32;
         }

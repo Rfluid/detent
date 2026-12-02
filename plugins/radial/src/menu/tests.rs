@@ -24,9 +24,19 @@ fn parses_example_settings() {
     let s = Settings::parse(json).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(s.labels, Labels::Always);
     assert_eq!(s.tooltip_ms, 250);
-    // defaults: tooltips after 500 ms of hover
+    // defaults: tooltips after 500 ms of hover, the volume dial after 120 ms
     let d = Settings::default();
-    assert_eq!((d.labels, d.tooltip_ms), (Labels::Hover, 500));
+    assert_eq!(
+        (d.labels, d.tooltip_ms, d.dial_ms),
+        (Labels::Hover, 500, 120)
+    );
+    assert_eq!(s.dial_ms, 120);
+    let s2 =
+        Settings::parse(r#"{"tooltip_ms": 900, "dial_ms": 0}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((s2.tooltip_ms, s2.dial_ms), (900, 0));
+    // capped at 5 s like tooltip_ms
+    let s3 = Settings::parse(r#"{"dial_ms": 99999}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(s3.dial_ms, 5000);
     assert_eq!(s.layout.ring, 104.0);
     // theme = "dark" wins over the desktop; overrides apply to both palettes
     assert_eq!(s.colors(false).accent, 0xff6600ff);

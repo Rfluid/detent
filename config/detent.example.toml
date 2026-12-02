@@ -67,7 +67,8 @@ enable = true
 size = "medium"                 # small | medium | large   (or radius = <px>)
 theme = "system"                 # system (follows Plasma's light/dark) | light | dark
 labels = "hover"                 # tooltip after hovering tooltip_ms | never | always
-tooltip_ms = 500
+tooltip_ms = 500                 # hover time before a tooltip (ring bubbles, fan folder items)
+dial_ms = 120                    # hover time before the volume dial opens with its pill
 haptic_ticks = true
 favicons = true                  # web items without an icon show the site's favicon
 # colors = { accent = "#814efa", bubble = "#f3f0fff2" }   # override any theme colour

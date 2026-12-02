@@ -375,6 +375,26 @@ fn hovering_the_volume_opens_its_gauge_after_a_moment() {
 }
 
 #[test]
+fn the_dial_delay_is_configurable() {
+    let mut r = volume_radial();
+    open_volume(&mut r, 42);
+    // default: 120 ms
+    let fx = r.handle(Input::Hover(Some(0)));
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::After { ms: 120, .. }))
+    );
+    r.handle(Input::Hover(None));
+    r.settings.dial_ms = 400;
+    let fx = r.handle(Input::Hover(Some(0)));
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::After { ms: 400, .. })),
+        "{fx:?}"
+    );
+}
+
+#[test]
 fn the_wheel_sets_the_volume_with_haptic_marks() {
     let mut r = volume_radial();
     open_volume(&mut r, 46);
