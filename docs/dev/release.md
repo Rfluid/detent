@@ -1,9 +1,9 @@
 ---
 title: Releases, release assets and install contract
 status: current
-version: 0.2.0
-last_updated: 2026-11-25
-last_verified: 2026-11-25
+version: 0.2.1
+last_updated: 2026-12-07
+last_verified: 2026-12-07
 source_refs: [".github/workflows/release.yml", "scripts/package-release.sh", "scripts/package-release.ps1", "scripts/prepare-release.sh", "install.sh", "scripts/install.sh", "scripts/uninstall.sh", "scripts/install.ps1", "scripts/uninstall.ps1", "packaging/", "crates/update/"]
 owner: "@rfluid"
 tags: [dev, release, install]
@@ -169,7 +169,12 @@ At the end, in this order:
    `[y/N]` read from `/dev/tty` (PowerShell: `Read-Host`); yes opens the page with
    `xdg-open` / `open` / `Start-Process`. Skipped when `DETENT_NO_SPONSOR_PROMPT` is set or
    `CI` is set; with no terminal the links are printed without the question. It runs on
-   every install and update.
+   every install and update. `--sponsor=yes|no` (PowerShell `-Sponsor yes|no`, or
+   `DETENT_SPONSOR=yes|no`; the flag wins) answers it without asking, so scripts and
+   agents never stall on it: `yes` opens the page, `no` prints the links only. An explicit
+   answer applies under `CI` too. `--yes` stays the udev answer only. The remote
+   `install.sh` handles `--sponsor` itself and doesn't pass it to the bundled installer
+   (older bundles would reject it). Added 2026-12-07.
 
 URLs are label filters, never issue numbers:
 `https://github.com/Rfluid/detent/issues?q=is%3Aissue+is%3Aopen+label%3A<label>`, with

@@ -48,6 +48,10 @@ Options:
   --no-udev       Skip the udev rule (you can install it later; see the printed command).
   --yes           Answer yes to the udev prompt (the sudo command is still printed).
   --no-service    Install the unit files but don't enable or (re)start the services.
+  --sponsor=yes|no
+                  Answer the closing "Open the sponsor page now?" question without
+                  asking: yes opens it, no doesn't. Use it in scripts and agents so the
+                  installer never waits for input. (--yes is only for the udev prompt.)
   -h, --help      Show this help.
 
 On macOS only detentctl is installed (a preview); --no-udev, --yes and --no-service
@@ -56,6 +60,7 @@ are accepted and have nothing to do.
 Environment:
   DETENT_BIN_DIR            Where binaries go (default ~/.local/bin). The systemd unit
                             expects ~/.local/bin; other locations need a unit override.
+  DETENT_SPONSOR            yes | no: same as --sponsor (the flag wins).
   DETENT_NO_SPONSOR_PROMPT  Skip the closing sponsor prompt (also skipped when CI is
                             set or no terminal is attached).
 EOF
@@ -64,12 +69,22 @@ EOF
 build=true
 udev=ask
 service=true
+sponsor="${DETENT_SPONSOR:-ask}"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --no-build) build=false ;;
         --no-udev) udev=skip ;;
         --yes | -y) [[ "$udev" == skip ]] || udev=yes ;;
         --no-service) service=false ;;
+        --sponsor=*) sponsor="${1#--sponsor=}" ;;
+        --sponsor)
+            [[ $# -ge 2 ]] || {
+                echo "error: --sponsor needs yes or no" >&2
+                exit 2
+            }
+            sponsor="$2"
+            shift
+            ;;
         -h | --help)
             usage
             exit 0
@@ -82,6 +97,13 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+case "$sponsor" in
+    ask | yes | no) ;;
+    *)
+        echo "error: --sponsor / DETENT_SPONSOR: \`$sponsor\`: use yes or no" >&2
+        exit 2
+        ;;
+esac
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
@@ -315,23 +337,29 @@ platform_note() {
 
 prompt_sponsor() {
     [[ -z "${DETENT_NO_SPONSOR_PROMPT:-}" ]] || return 0
-    [[ -z "${CI:-}" ]] || return 0
+    # CI skips the question; an explicit --sponsor answer still applies.
+    [[ -z "${CI:-}" || "$sponsor" != ask ]] || return 0
 
     echo
     echo "Detent is free and built by one person. If it helps you, please consider"
     echo "sponsoring: ${SPONSOR_URL}"
     echo "Prefer Pix (BRL)? ${PIX_URL}"
 
-    # `[ -r /dev/tty ]` passes even without a controlling terminal, so try to actually
-    # open it (in a subshell, so a failure can't trip `set -e`).
-    (exec </dev/tty) 2>/dev/null || return 0
-
-    local answer=""
-    printf 'Open the sponsor page now? [y/N] ' >/dev/tty
-    read -r answer </dev/tty || answer=""
-    case "$answer" in
-        [yY] | [yY][eE][sS]) ;;
-        *) return 0 ;;
+    case "$sponsor" in
+        yes) ;;
+        no) return 0 ;;
+        *)
+            # `[ -r /dev/tty ]` passes even without a controlling terminal, so try to
+            # actually open it (in a subshell, so a failure can't trip `set -e`).
+            (exec </dev/tty) 2>/dev/null || return 0
+            local answer=""
+            printf 'Open the sponsor page now? [y/N] (skip with --sponsor=yes|no) ' >/dev/tty
+            read -r answer </dev/tty || answer=""
+            case "$answer" in
+                [yY] | [yY][eE][sS]) ;;
+                *) return 0 ;;
+            esac
+            ;;
     esac
 
     if [[ "$OS" == Darwin ]] && command -v open >/dev/null 2>&1; then

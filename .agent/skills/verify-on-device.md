@@ -1,9 +1,9 @@
 ---
 title: Verify on the real device
 status: current
-version: 0.1.0
-last_updated: 2026-11-24
-last_verified: 2026-11-24
+version: 0.1.1
+last_updated: 2026-12-07
+last_verified: 2026-12-07
 source_refs: ["docs/product/roadmap.md", "packaging/udev/70-detent.rules"]
 owner: "@rfluid"
 tags: [skill, testing, device]
@@ -17,8 +17,9 @@ Device-facing work isn't done until it has been checked on the MX Master 4.
 - `just ctl devices` lists the mouse (find the current hidraw node; it changes).
 - Solaar/logiops stopped (`detentd` warns otherwise).
 - udev rules installed (`just install`, accept the udev step) if access is denied.
-- Testing the installed service (not `just run-daemon`)? `just install` again first: `just verify`
-  does not rebuild or reinstall the binaries the service runs from `~/.local/bin`.
+- Testing the installed service (not `just run-daemon`)? Reinstall first with
+  `just update --no-udev --sponsor=no` (never waits for input): `just verify` does not
+  rebuild or reinstall the binaries the service runs from `~/.local/bin`.
 
 ## Safety
 - Read-only probes first. Never send write functions to unknown features.
