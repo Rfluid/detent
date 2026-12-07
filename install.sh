@@ -42,10 +42,14 @@ Options:
   --yes, -y         Linux: answer yes to the udev prompt (the sudo commands are
                     still printed).
   --no-service      Linux: install the units but don't enable or (re)start them.
+  --sponsor=yes|no  Answer the closing "Open the sponsor page now?" question without
+                    asking: yes opens it, no doesn't. Use it in scripts and agents so
+                    the installer never waits for input. (--yes is only for udev.)
   -h, --help        Show this help.
 
 Environment:
   DETENT_VERSION            Same as --version.
+  DETENT_SPONSOR            yes | no: same as --sponsor (the flag wins).
   DETENT_BIN_DIR            Where binaries go (default ~/.local/bin).
   DETENT_NO_SPONSOR_PROMPT  Skip the closing sponsor prompt (also skipped when CI is
                             set or no terminal is attached).
@@ -139,25 +143,31 @@ community_note() {
 # Opt-in, default No. `curl | bash` leaves stdin on the pipe, so the answer is read
 # from /dev/tty; with no terminal the links are printed and that's it.
 prompt_sponsor() {
-    local os="$1"
+    local os="$1" sponsor="$2"
     [[ -z "${DETENT_NO_SPONSOR_PROMPT:-}" ]] || return 0
-    [[ -z "${CI:-}" ]] || return 0
+    # CI skips the question; an explicit --sponsor answer still applies.
+    [[ -z "${CI:-}" || "$sponsor" != ask ]] || return 0
 
     echo
     echo "Detent is free and built by one person. If it helps you, please consider"
     echo "sponsoring: ${SPONSOR_URL}"
     echo "Prefer Pix (BRL)? ${PIX_URL}"
 
-    # `[ -r /dev/tty ]` passes even without a controlling terminal, so try to actually
-    # open it (in a subshell, so a failure can't trip `set -e`).
-    (exec </dev/tty) 2>/dev/null || return 0
-
-    local answer=""
-    printf 'Open the sponsor page now? [y/N] ' >/dev/tty
-    read -r answer </dev/tty || answer=""
-    case "$answer" in
-        [yY] | [yY][eE][sS]) ;;
-        *) return 0 ;;
+    case "$sponsor" in
+        yes) ;;
+        no) return 0 ;;
+        *)
+            # `[ -r /dev/tty ]` passes even without a controlling terminal, so try to
+            # actually open it (in a subshell, so a failure can't trip `set -e`).
+            (exec </dev/tty) 2>/dev/null || return 0
+            local answer=""
+            printf 'Open the sponsor page now? [y/N] (skip with --sponsor=yes|no) ' >/dev/tty
+            read -r answer </dev/tty || answer=""
+            case "$answer" in
+                [yY] | [yY][eE][sS]) ;;
+                *) return 0 ;;
+            esac
+            ;;
     esac
 
     if [[ "$os" == Darwin ]] && command -v open >/dev/null 2>&1; then
@@ -170,10 +180,18 @@ prompt_sponsor() {
 }
 
 main() {
-    local version="${DETENT_VERSION:-}" dry_run=false
+    local version="${DETENT_VERSION:-}" dry_run=false sponsor="${DETENT_SPONSOR:-ask}"
     local passthrough=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
+            # Not passed through: the sponsor prompt is this script's, and older release
+            # bundles would reject the option.
+            --sponsor)
+                [[ $# -ge 2 ]] || die "--sponsor needs yes or no"
+                sponsor="$2"
+                shift
+                ;;
+            --sponsor=*) sponsor="${1#--sponsor=}" ;;
             --version)
                 [[ $# -ge 2 ]] || die "--version needs a tag, e.g. --version v0.1.0"
                 version="$2"
@@ -194,6 +212,13 @@ main() {
         esac
         shift
     done
+    case "$sponsor" in
+        ask | yes | no) ;;
+        *)
+            echo "error: --sponsor / DETENT_SPONSOR: \`$sponsor\`: use yes or no" >&2
+            exit 2
+            ;;
+    esac
 
     local os arch target
     os="${DETENT_OS:-$(uname -s)}"
@@ -265,7 +290,7 @@ main() {
 
     platform_note "$os"
     community_note
-    prompt_sponsor "$os"
+    prompt_sponsor "$os" "$sponsor"
 }
 
 main "$@"

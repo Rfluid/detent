@@ -1,9 +1,9 @@
 ---
 title: Development setup
 status: draft
-version: 0.2.0
-last_updated: 2026-11-24
-last_verified: 2026-11-24
+version: 0.2.1
+last_updated: 2026-12-07
+last_verified: 2026-12-07
 source_refs: ["justfile", "packaging/", "rust-toolchain.toml", "scripts/install.sh", "scripts/ci-apt-deps.sh"]
 owner: "@rfluid"
 tags: [dev, setup]
@@ -23,7 +23,12 @@ tags: [dev, setup]
 ```sh
 just install                # build + ~/.local/bin + systemd user unit + udev rule (asks before sudo)
 just install --no-build     # same, reusing target/release
+just update --no-udev --sponsor=no   # agents/scripts: reinstall without any prompt
 ```
+
+The installer asks twice at most: the udev step (`--yes` / `--no-udev` answer it) and the
+closing sponsor question (`--sponsor=yes|no` answers it). Agents must pass both so the
+command never waits for input.
 
 `packaging/udev/70-detent.rules` grants the logged-in user (`uaccess`) access to:
 - Logitech hidraw nodes (USB `046d` and Bluetooth `0005:046D:*`)

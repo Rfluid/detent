@@ -166,7 +166,8 @@ irm https://raw.githubusercontent.com/Rfluid/detent/main/scripts/install.ps1 | i
 
 The installers download the latest release for your OS and CPU, install it for your user,
 and print where to go next, including how to contribute. They ask once whether you'd like to
-sponsor the project; set `DETENT_NO_SPONSOR_PROMPT=1` to skip that question.
+sponsor the project; pass `--sponsor=no` (or `--sponsor=yes`; PowerShell `-Sponsor no`)
+to answer it up front, or set `DETENT_NO_SPONSOR_PROMPT=1` to skip it entirely.
 
 To pin a release, pass `--version v0.1.0` (`curl … | bash -s -- --version v0.1.0`) or set
 `DETENT_VERSION=v0.1.0`; on Windows set `$env:DETENT_VERSION` before the `irm` line.

@@ -25,6 +25,7 @@
 
     Environment:
       DETENT_VERSION            Same as -Version.
+      DETENT_SPONSOR            yes | no: same as -Sponsor (the parameter wins).
       DETENT_NO_SPONSOR_PROMPT  Skip the closing sponsor prompt (also skipped when CI is
                                 set or the session isn't interactive).
 
@@ -34,6 +35,11 @@
 .PARAMETER DryRun
     Print the detected platform, the URLs and the install directory; change nothing.
 
+.PARAMETER Sponsor
+    yes | no: answer the closing "Open the sponsor page now?" question without asking
+    (yes opens it, no doesn't). Use it in scripts and agents so the installer never
+    waits for input.
+
 .NOTES
     Keep the closing notes and sponsor prompt in step with install.sh (repo root) and
     scripts/install.sh. Asset contract: docs/dev/release.md.
@@ -42,8 +48,14 @@
 
 param(
     [string]$Version,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [ValidateSet('', 'yes', 'no')]
+    [string]$Sponsor = ''
 )
+if (-not $Sponsor) { $Sponsor = $env:DETENT_SPONSOR }
+if ($Sponsor -and $Sponsor -notin @('yes', 'no')) {
+    throw "-Sponsor / DETENT_SPONSOR: '$Sponsor': use yes or no"
+}
 
 $ErrorActionPreference = 'Stop'
 
@@ -121,14 +133,21 @@ function Write-ClosingNotes {
 }
 
 function Invoke-SponsorPrompt {
-    if ($env:DETENT_NO_SPONSOR_PROMPT -or $env:CI) { return }
+    if ($env:DETENT_NO_SPONSOR_PROMPT) { return }
+    # CI skips the question; an explicit -Sponsor answer still applies.
+    if ($env:CI -and -not $Sponsor) { return }
     Write-Host ''
     Write-Host 'Detent is free and built by one person. If it helps you, please consider'
     Write-Host "sponsoring: $SponsorUrl"
     Write-Host "Prefer Pix (BRL)? $PixUrl"
-    $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
-    if (-not $interactive) { return }
-    $answer = Read-Host 'Open the sponsor page now? [y/N]'
+    if ($Sponsor -eq 'no') { return }
+    if ($Sponsor -eq 'yes') {
+        $answer = 'y'
+    } else {
+        $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+        if (-not $interactive) { return }
+        $answer = Read-Host 'Open the sponsor page now? [y/N] (skip with -Sponsor yes|no)'
+    }
     if ($answer -match '^(y|yes)$') {
         try { Start-Process $SponsorUrl } catch { Write-Host "Open this link in your browser: $SponsorUrl" }
     }
