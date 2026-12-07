@@ -1,9 +1,9 @@
 ---
 title: "Native plugin: radial"
 status: current
-version: 0.9.0
-last_updated: 2026-12-01
-last_verified: 2026-12-01
+version: 0.10.0
+last_updated: 2026-12-07
+last_verified: 2026-12-07
 source_refs: ["plugins/radial/", "plugins/kde/src/dbus.rs", "bins/detentd/src/bus.rs", "bins/detentd/src/bus/", "crates/engine/src/engine.rs", "crates/engine/src/engine/", "crates/config/src/native.rs", "config/detent.example.toml"]
 owner: "@rfluid"
 tags: [plugins, native, radial, gpui]
@@ -76,7 +76,7 @@ What the user does (both styles work at once; there is no mode setting):
 | Tab / Shift+Tab | highlight the next bubble clockwise / anticlockwise |
 | Enter / Space | select the highlighted bubble |
 | on an adjustable bubble (volume) | hover 120 ms (`dial_ms`): the dial opens; wheel / thumbwheel / ↑ ↓: change it; middle click: mute; click (or hold-release): pin; click its pill: choose the output, see [radial-adjust.md](radial-adjust.md) |
-| on a fan folder | select it (click, Enter, trigger again, release the held trigger on it): its fan opens; holding the trigger, rest on it 250 ms: the fan springs open and the hold continues into it; see "Fan folders" |
+| on a fan folder | select it (click, Enter, trigger again, release the held trigger on it): its fan opens; holding the trigger, rest on it 250 ms: the fan springs open and the hold continues into it; with `open_on = "hover"`, resting the pointer on it opens it too; see "Fan folders" |
 
 Logitech's pages don't say what clicking outside, right clicking or pressing the panel again
 do; Detent closes (outside) and treats right click like Esc, the usual popup behaviour.
@@ -155,6 +155,7 @@ path; with `WAYLAND_DEBUG=1` it traces the protocol.
 | `labels` | `"hover"` | `hover`: tooltip next to the highlighted bubble once it has been highlighted (hover or Tab) for `tooltip_ms`; `never`; `always` (all names, no delay) |
 | `tooltip_ms` | `500` | hover (or Tab) time before a tooltip shows, for ring bubbles and fan folder items (0–5000) |
 | `dial_ms` | `120` | hover time before an adjustable item's dial opens with its pill (0–5000; a click or scroll opens it at once) |
+| `fan_hover_ms` | `250` | hover time before a fan folder with `open_on = "hover"` opens, and on another ring bubble before its fan folds (0–5000) |
 | `animation_ms` | `160` | opening; closing and leaving a ring are shorter (¾ and ⅝ of it) (0 = all off) |
 | `favicons` | `true` | web items without an icon of their own show their site's favicon (see "Favicons") |
 | `haptic_ticks` | `true` | haptic pulse on item change (waveform 4 *subtle-collision*) and selection (1 *damp-state-change*), as Options+ does |
@@ -237,11 +238,12 @@ the same state, geometry, motion, haptics and keys (`state/fan.rs`, `view/fan.rs
 |---|---|---|
 | `layout` | `"ring"` | `ring`: the folder replaces the ring; `fan`: it opens as a fan |
 | `fan_size` | `"small"` | `small`: 0.78 × a ring bubble (the output fan's); `full`: the ring's own size |
+| `open_on` | `"select"` | `select`: the fan opens when the folder is selected (click, Enter, trigger, hold); `hover`: also when the pointer rests on it for `fan_hover_ms`, see "Hover fans" |
 
 Fan items are ordinary items (`keys`, `exec`, `app`, `open`, `action`, `steps`; `icon`,
 `image`, `text`, `color`, `accent`, default icons, favicons). Errors: more than 8 items
 ("use layout = "ring" for up to 9"), an `adjust` item, a folder inside, `layout` /
-`fan_size` on an item that isn't a folder, `fan_size` on a ring folder, unknown values.
+`fan_size` on an item that isn't a folder, `fan_size` / `open_on` on a ring folder, unknown values.
 
 Decisions (2026-12-01):
 
@@ -249,7 +251,11 @@ Decisions (2026-12-01):
   per bubble, 131° for 8; full: 150 px, 22.3°, 156°: under half the ring either way.
 - **Collisions:** the fan sits 18 px outside the ring (clears the volume dial's ticks), so it
   never touches a ring bubble. Opening it unpins and closes the volume dial, so the dial's
-  pill is never under it; only one fan is open at a time (a click on a ring bubble folds it).
+  pill is never under it; only one fan is open at a time.
+- **A fan never blocks the ring** (owner's choice, 2026-12-07, for every fan: fan folders
+  and the output fan): a click on another ring bubble folds the fan and selects that
+  bubble as if no fan were open (it runs, opens its own fan or folder, or pins the volume).
+  Before, it only folded the fan and the bubble needed a second click.
 - **Screen edges:** a ring holding a fan keeps room for the largest one (bubbles and pill:
   97 px small, 108 px full at medium size) and shifts just enough near an edge, as for the
   volume. The fan always grows straight out of its button (owner's choice over turning the
@@ -267,7 +273,8 @@ Decisions (2026-12-01):
 |---|---|
 | hover a fan bubble / wheel / Tab, Shift+Tab | highlight it (tick); the wheel stops at the ends, Tab wraps; the first Tab takes the first item, Shift+Tab the last |
 | click it, Enter / Space, release the held trigger on it, press the trigger again | run it and close the ring, like a ring item |
-| Esc, right click, the centre ←, the folder's own button, another ring bubble | fold the fan; nothing runs; a hold still going ends (releasing it later over the button doesn't reopen the fan) |
+| Esc, right click, the centre ←, the folder's own button | fold the fan; nothing runs; a hold still going ends (releasing it later over the button doesn't reopen the fan) |
+| click another ring bubble | fold the fan and select that bubble (it runs, opens, or pins) |
 | the trigger again with nothing highlighted, a click outside everything | close the ring |
 | hover the ring, middle click | nothing (the ring doesn't react under a fan) |
 
@@ -275,6 +282,22 @@ Decisions (2026-12-01):
 ring folder). Resting on it for 250 ms while the trigger is still held springs the fan open
 instead and the hold continues: release on a fan bubble to run it; released elsewhere the
 fan stays open for a click (owner's choice, 2026-12-01).
+
+### Hover fans (`open_on = "hover"`)
+
+Added 2026-12-07 at the owner's request, for the Media and Clipboard fans. A hover fan
+folder also opens without a click or a held trigger:
+
+| Input | Effect |
+|---|---|
+| the pointer rests on the folder's button for `fan_hover_ms` (default 250 ms) | its fan opens (haptic 1, like a selection); the delay keeps a pointer just passing over from opening it |
+| the pointer rests on another ring bubble for `fan_hover_ms` while the fan is open | the fan folds and that bubble is highlighted (so resting on the next hover fan folder opens that one) |
+| the pointer crosses another ring bubble on its way to the fan, or comes back to the button | nothing: leaving it within `fan_hover_ms` cancels the fold |
+| a fan bubble is highlighted (wheel, Tab) | the fan stays open |
+| Tab onto the folder | nothing until Enter (keyboard highlights don't open it) |
+
+Everything else is as for any fan folder: a click opens it at once, its button or Esc
+folds it, a held trigger springs it after 250 ms (or `fan_hover_ms` if shorter).
 
 ## Capabilities
 

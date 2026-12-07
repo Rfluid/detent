@@ -2,6 +2,7 @@ use super::gauge::crosses_ten;
 use super::*;
 
 mod fan;
+mod hover_fan;
 
 fn radial() -> Radial {
     let json = r#"{"menus": {"main": {"items": [

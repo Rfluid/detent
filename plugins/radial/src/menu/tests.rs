@@ -37,6 +37,9 @@ fn parses_example_settings() {
     // capped at 5 s like tooltip_ms
     let s3 = Settings::parse(r#"{"dial_ms": 99999}"#).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(s3.dial_ms, 5000);
+    assert_eq!(d.fan_hover_ms, 250);
+    let s4 = Settings::parse(r#"{"fan_hover_ms": 400}"#).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(s4.fan_hover_ms, 400);
     assert_eq!(s.layout.ring, 104.0);
     // theme = "dark" wins over the desktop; overrides apply to both palettes
     assert_eq!(s.colors(false).accent, 0xff6600ff);
@@ -152,16 +155,50 @@ fn rejects_bad_settings() {
 }
 
 #[test]
+fn fan_folders_open_on_hover() {
+    let parse =
+        |item: &str| Settings::parse(&format!(r#"{{"menus":{{"m":{{"items":[{item}]}}}}}}"#));
+    let hover = |item: &str| match parse(item).map(|s| s.menus[0].1.items[0].action.clone()) {
+        Ok(ItemAction::Fan { hover, .. }) => hover,
+        other => panic!("not a fan folder: {other:?}"),
+    };
+    let a = r#""items":[{"label":"A","keys":"A"}]"#;
+    assert!(hover(&format!(
+        r#"{{"label":"F","layout":"fan","open_on":"hover",{a}}}"#
+    )));
+    assert!(!hover(&format!(
+        r#"{{"label":"F","layout":"fan","open_on":"select",{a}}}"#
+    )));
+    for (bad, says) in [
+        (
+            format!(r#"{{"label":"F","layout":"fan","open_on":"click",{a}}}"#),
+            "use select or hover",
+        ),
+        (
+            format!(r#"{{"label":"F","open_on":"hover",{a}}}"#),
+            "only applies to fan folders",
+        ),
+        (
+            r#"{"label":"K","open_on":"hover","keys":"A"}"#.to_string(),
+            "only applies to folders",
+        ),
+    ] {
+        let e = parse(&bad).err().unwrap_or_default();
+        assert!(e.contains(says), "{bad}: {e}");
+    }
+}
+
+#[test]
 fn fan_folders() {
     let parse =
         |item: &str| Settings::parse(&format!(r#"{{"menus":{{"m":{{"items":[{item}]}}}}}}"#));
     let s = parse(r#"{"label":"Media","layout":"fan","items":[{"label":"P","keys":"PlayPause"}]}"#)
         .unwrap_or_else(|e| panic!("{e}"));
     let m = &s.menu("m").unwrap_or_else(|| panic!("m")).items[0];
-    let ItemAction::Fan { items, size } = &m.action else {
+    let ItemAction::Fan { items, size, hover } = &m.action else {
         panic!("not a fan folder: {:?}", m.action)
     };
-    assert_eq!((items.len(), *size), (1, FanSize::Small));
+    assert_eq!((items.len(), *size, *hover), (1, FanSize::Small, false));
     assert!(m.action.steps().is_empty());
     let s = parse(
         r#"{"label":"F","layout":"fan","fan_size":"full","items":[{"label":"A","keys":"A"}]}"#,
@@ -263,9 +300,15 @@ fn example_config_parses() {
     let json = serde_json::to_string(radial).unwrap_or_else(|e| panic!("{e}"));
     let s = Settings::parse(&json).unwrap_or_else(|e| panic!("{e}"));
     let main = s.menu("main").unwrap_or_else(|| panic!("no main menu"));
-    assert_eq!(main.items.len(), 8);
-    assert!(matches!(main.items[5].action, ItemAction::Fan { .. }));
-    assert!(matches!(main.items[7].action, ItemAction::Folder(_)));
+    // Volume, Screenshot, Terminal, Konsole, More (folder), Clipboard and Media (hover fans)
+    assert_eq!(main.items.len(), 7);
+    assert!(matches!(main.items[4].action, ItemAction::Folder(_)));
+    for i in [5, 6] {
+        assert!(matches!(
+            main.items[i].action,
+            ItemAction::Fan { hover: true, .. }
+        ));
+    }
     assert_eq!(main.items_for(Some("firefox")).len(), 4);
 }
 

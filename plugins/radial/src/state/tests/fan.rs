@@ -126,7 +126,6 @@ fn escape_right_click_and_the_centre_close_only_the_fan() {
             target: Target::Outside,
         },
         click(Target::Center),
-        click(Target::Item(1)),
     ] {
         open_fan(&mut r);
         let fx = r.handle(back);
@@ -137,6 +136,13 @@ fn escape_right_click_and_the_centre_close_only_the_fan() {
     // a click outside everything closes the ring, as usual
     open_fan(&mut r);
     assert!(r.handle(click(Target::Outside)).contains(&Effect::Hide));
+    assert!(!r.is_open());
+    // the fan never blocks the ring: a click on another bubble runs it
+    let mut r = ring_with_outputs(2, None);
+    open_fan(&mut r);
+    let fx = r.handle(click(Target::Item(1)));
+    assert!(fx.contains(&Effect::Hide));
+    assert_eq!(fx.last(), Some(&keys("Ctrl+C")));
     assert!(!r.is_open());
 }
 
@@ -284,7 +290,6 @@ fn escape_right_click_the_centre_and_its_button_fold_a_fan_folder() {
         },
         click(Target::Center),
         click(Target::Item(2)),
-        click(Target::Item(1)),
     ] {
         open_media(&mut r);
         let fx = r.handle(back.clone());
@@ -296,6 +301,23 @@ fn escape_right_click_the_centre_and_its_button_fold_a_fan_folder() {
     open_media(&mut r);
     assert_eq!(r.handle(click(Target::Outside)), vec![Effect::Hide]);
     assert!(!r.is_open());
+}
+
+#[test]
+fn an_open_fan_folder_never_blocks_the_other_bubbles() {
+    // a click on another ring bubble folds the fan and runs that bubble
+    let mut r = open_fan_ring(None);
+    open_media(&mut r);
+    let fx = r.handle(click(Target::Item(1)));
+    assert_eq!(fx.last(), Some(&keys("Ctrl+C")));
+    assert!(fx.contains(&Effect::Hide) && !r.is_open());
+    // on the volume: folds the fan and pins the dial
+    let mut r = open_fan_ring(None);
+    open_media(&mut r);
+    let fx = r.handle(click(Target::Item(0)));
+    assert_eq!(fan_of(&fx), Some((false, None)));
+    assert!(gauge_of(&fx).is_some_and(|g| g.pinned));
+    assert!(r.is_open());
 }
 
 #[test]
@@ -490,4 +512,12 @@ fn folding_a_sprung_fan_ends_the_hold_so_it_stays_folded() {
         Some((false, None))
     );
     open_media(&mut r);
+}
+
+#[test]
+fn select_fans_ignore_resting_on_other_bubbles() {
+    let mut r = open_fan_ring(None);
+    open_media(&mut r);
+    let fx = r.handle(Input::Hover(Some(1)));
+    assert!(fx.is_empty(), "{fx:?}");
 }

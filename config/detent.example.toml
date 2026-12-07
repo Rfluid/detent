@@ -69,6 +69,7 @@ theme = "system"                 # system (follows Plasma's light/dark) | light 
 labels = "hover"                 # tooltip after hovering tooltip_ms | never | always
 tooltip_ms = 500                 # hover time before a tooltip (ring bubbles, fan folder items)
 dial_ms = 120                    # hover time before the volume dial opens with its pill
+fan_hover_ms = 250               # hover time before an open_on = "hover" fan opens / folds
 haptic_ticks = true
 favicons = true                  # web items without an icon show the site's favicon
 # colors = { accent = "#814efa", bubble = "#f3f0fff2" }   # override any theme colour
@@ -81,19 +82,14 @@ favicons = true                  # web items without an icon show the site's fav
 # wheel (step %) or the thumbwheel (fine_step %); middle click mutes.
 # A folder replaces the ring with its items (layout = "ring", the default), or opens them
 # as a fan of up to 8 bubbles just outside the ring (layout = "fan"; fan_size = "small" |
-# "full" = the ring's bubble size). Holding the thumb panel on a fan folder opens it too.
+# "full" = the ring's bubble size). Holding the thumb panel on a fan folder opens it too;
+# open_on = "hover" also opens it when the pointer rests on it. An open fan never blocks
+# the ring: clicking another bubble folds it and selects that bubble.
 [plugins.radial.menus.main]
 items = [
   { label = "Volume",     adjust = "kde.volume", step = 2, fine_step = 1 },
   { label = "Screenshot", icon = "camera-photo",         exec = "spectacle -r" },
   { label = "Terminal",   action = "kde.terminal" },  # the default terminal (Konsole if unset)
-  { label = "Copy",       icon = "edit-copy",            keys = "Ctrl+C" },
-  { label = "Paste",      icon = "edit-paste",           keys = "Ctrl+V" },
-  { label = "Media", icon = "folder-music", layout = "fan", items = [   # fan folder
-      { label = "Previous",   icon = "media-skip-backward",  keys = "Previous" },
-      { label = "Play/Pause", icon = "media-playback-start", keys = "PlayPause" },
-      { label = "Next",       icon = "media-skip-forward",   keys = "Next" },
-  ] },
   { app = "org.kde.konsole" },                               # name + icon from the desktop file
   { label = "More", items = [                                # folder: up to 9, centre = back
       { label = "Select all + copy", icon = "edit-select-all",
@@ -102,6 +98,18 @@ items = [
       { label = "Docs", icon = "help-contents", open = "https://docs.rs" },  # icon wins
       { label = "Mail", text = "M", app = "org.kde.kmail2" },     # text: plain letters/digits
       # { label = "Me", image = "~/Pictures/me.jpg", open = "~/Pictures" },
+  ] },
+  # Fan folders that open on hover (open_on = "hover": rest on them for fan_hover_ms;
+  # without it, click them). The last two bubbles sit just left of Volume.
+  { label = "Clipboard", icon = "edit-paste", layout = "fan", open_on = "hover", items = [
+      { label = "Cut",   keys = "Ctrl+X" },
+      { label = "Copy",  keys = "Ctrl+C" },
+      { label = "Paste", keys = "Ctrl+V" },
+  ] },
+  { label = "Media", icon = "folder-music", layout = "fan", open_on = "hover", items = [
+      { label = "Previous",   icon = "media-skip-backward",  keys = "Previous" },
+      { label = "Play/Pause", icon = "media-playback-start", keys = "PlayPause" },
+      { label = "Next",       icon = "media-skip-forward",   keys = "Next" },
   ] },
 ]
 
