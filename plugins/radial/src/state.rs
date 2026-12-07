@@ -14,7 +14,9 @@
 //! - When its provider offers targets (the output devices), clicking the gauge's pill opens
 //!   the fan: one small bubble per target, outside the ring; choosing one switches to it.
 //! - A fan folder (`layout = "fan"`) opens the same fan with its items; choosing one runs it
-//!   and closes the ring. While the trigger is held, resting on it springs it open.
+//!   and closes the ring. While the trigger is held, resting on it springs it open; with
+//!   `open_on = "hover"` resting the pointer on it does too, and resting on another ring
+//!   bubble folds it again.
 //!
 //! Layout: `open` handles the shown ring, `gauge` the adjustable item's value, `fan` the
 //! fan (the gauge's targets or a fan folder's items); tests in `tests.rs` and `tests/`.
@@ -47,6 +49,10 @@ pub const MAX_TARGETS: usize = crate::menu::MAX_FAN_ITEMS;
 /// While the trigger is held, resting this long on a fan folder opens its fan (so the
 /// trigger can be released on a fan item).
 pub const FAN_SPRING_MS: u32 = 250;
+/// Default hover time on a fan folder with `open_on = "hover"` before its fan opens, and
+/// on another ring bubble before that fan folds (`fan_hover_ms`). Long enough that the
+/// pointer crossing a bubble on its way somewhere else doesn't open or fold anything.
+pub const FAN_HOVER_MS: u32 = 250;
 
 /// Something the adjustable item can act on instead (an output device), from the provider.
 #[derive(Debug, Clone, PartialEq)]
@@ -139,8 +145,11 @@ pub enum Timer {
     GaugeHover,
     GaugeLeave,
     LevelTimeout,
-    /// The held trigger rested on a fan folder (`FAN_SPRING_MS`).
+    /// The held trigger rested on a fan folder (`FAN_SPRING_MS`), or the pointer on a
+    /// hover fan folder (`fan_hover_ms`).
     FanSpring,
+    /// The pointer rested on another ring bubble while a hover fan folder is open.
+    FanLeave,
 }
 
 /// Where a click landed (from the overlay's hit test).
@@ -315,7 +324,8 @@ pub struct Radial {
     level_seq: u64,
     /// Generation of the hover/leave timers: bumping it cancels the pending one.
     gauge_timer: u64,
-    /// Generation of the fan folder's spring timer (bumped on every highlight change).
+    /// Generation of the fan folder's spring and leave timers (bumped on every highlight
+    /// change, and on every ring hover change under a hover fan).
     spring_timer: u64,
 }
 

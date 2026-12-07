@@ -30,6 +30,15 @@ pub(super) struct FanState {
     pub(super) kind: FanKind,
     pub(super) hl: Option<usize>,
     pub(super) full: bool,
+    /// A hover fan folder (`open_on = "hover"`): resting on another ring bubble folds it.
+    pub(super) hover: bool,
+    /// Under a hover fan: the other ring bubble the pointer rests on (its leave timer runs).
+    pub(super) leave_to: Option<usize>,
+}
+
+/// The ring item is a fan folder that opens on hover.
+fn hover_fan(item: Option<&Item>) -> bool {
+    item.is_some_and(|i| matches!(i.action, ItemAction::Fan { hover: true, .. }))
 }
 
 /// What the fan made of an input.
@@ -189,6 +198,8 @@ impl Radial {
             kind: FanKind::Output,
             hl: None,
             full: false,
+            hover: false,
+            leave_to: None,
         });
         if self.settings.haptic_ticks {
             fx.push(Effect::Haptic(self.settings.tick_waveform));
@@ -204,7 +215,7 @@ impl Radial {
         &mut self,
         item: usize,
         items: Vec<Item>,
-        size: FanSize,
+        (size, hover): (FanSize, bool),
         fx: &mut Vec<Effect>,
     ) {
         if let Some(g) = &mut self.gauge
@@ -215,35 +226,50 @@ impl Radial {
             self.emit_gauge(fx);
         }
         self.gauge_timer += 1;
+        self.spring_timer += 1;
         self.fan = Some(FanState {
             item,
             kind: FanKind::Folder { items },
             hl: None,
             full: size == FanSize::Full,
+            hover,
+            leave_to: None,
         });
         self.emit_fan(fx);
     }
 
-    /// While the trigger is held, the highlight moved: (re)start the spring timer when it
-    /// rests on a fan folder.
-    pub(super) fn spring(&mut self, h: Option<usize>, ring: &[Item], fx: &mut Vec<Effect>) {
+    /// The highlight moved (`by_pointer`: hover, not Tab): (re)start the spring timer when
+    /// it rests on a fan folder while the trigger is held, or on a hover fan folder.
+    pub(super) fn spring(
+        &mut self,
+        h: Option<usize>,
+        ring: &[Item],
+        (holding, by_pointer): (bool, bool),
+        fx: &mut Vec<Effect>,
+    ) {
         self.spring_timer += 1;
-        if h.and_then(|i| ring.get(i))
-            .is_some_and(|i| matches!(i.action, ItemAction::Fan { .. }))
-        {
-            fx.push(Effect::After {
-                ms: FAN_SPRING_MS,
-                input: Box::new(Input::Due(Timer::FanSpring, self.spring_timer)),
-            });
-        }
+        let item = h.and_then(|i| ring.get(i));
+        let held = holding && item.is_some_and(|i| matches!(i.action, ItemAction::Fan { .. }));
+        let hovered = by_pointer && hover_fan(item);
+        let ms = match (held, hovered) {
+            (true, true) => FAN_SPRING_MS.min(self.settings.fan_hover_ms),
+            (true, false) => FAN_SPRING_MS,
+            (false, true) => self.settings.fan_hover_ms,
+            (false, false) => return,
+        };
+        fx.push(Effect::After {
+            ms,
+            input: Box::new(Input::Due(Timer::FanSpring, self.spring_timer)),
+        });
     }
 
-    /// The spring timer is due: open the fan folder still highlighted (and held).
+    /// The spring timer is due: open the fan folder still highlighted (held, or a hover
+    /// fan folder).
     pub(super) fn sprung(
         &mut self,
         id: u64,
         hl: Option<usize>,
-        ring: &[Item],
+        (holding, ring): (bool, &[Item]),
         fx: &mut Vec<Effect>,
     ) {
         if id != self.spring_timer || self.fan.is_some() {
@@ -252,12 +278,45 @@ impl Radial {
         let Some((i, item)) = hl.and_then(|i| ring.get(i).map(|it| (i, it))) else {
             return;
         };
-        if let ItemAction::Fan { items, size } = &item.action {
+        if let ItemAction::Fan { items, size, hover } = &item.action
+            && (holding || *hover)
+        {
             if self.settings.haptic_ticks {
                 fx.push(Effect::Haptic(self.settings.select_waveform));
             }
-            self.open_folder_fan(i, items.clone(), *size, fx);
+            self.open_folder_fan(i, items.clone(), (*size, *hover), fx);
         }
+    }
+
+    /// Under a hover fan, the ring bubble under the pointer changed: resting on another
+    /// one starts the leave timer; back on the fan's own button (or off the ring) cancels it.
+    fn fan_ring_hover(&mut self, h: Option<usize>, fx: &mut Vec<Effect>) {
+        let Some(f) = &mut self.fan else { return };
+        if !f.hover {
+            return;
+        }
+        self.spring_timer += 1;
+        f.leave_to = h.filter(|i| *i != f.item);
+        if f.leave_to.is_some() {
+            fx.push(Effect::After {
+                ms: self.settings.fan_hover_ms,
+                input: Box::new(Input::Due(Timer::FanLeave, self.spring_timer)),
+            });
+        }
+    }
+
+    /// The leave timer is due: fold the hover fan and hand back the ring bubble the pointer
+    /// rests on (the ring then highlights it, which may spring another hover fan). A fan
+    /// bubble highlighted (wheel, Tab) keeps the fan open.
+    pub(super) fn fan_left(&mut self, id: u64, fx: &mut Vec<Effect>) -> Option<usize> {
+        let f = self.fan.as_ref()?;
+        if id != self.spring_timer || !f.hover || f.hl.is_some() {
+            return None;
+        }
+        let to = f.leave_to?;
+        self.fan = None;
+        self.emit_fan(fx);
+        Some(to)
     }
 
     /// Fold the fan (Esc, right click, the centre, a ring bubble, Enter with nothing
@@ -382,8 +441,10 @@ impl Radial {
     ) -> Fan {
         let hl = self.fan.as_ref().and_then(|f| f.hl);
         match input {
-            // The ring under the fan doesn't react.
-            Input::Hover(_) | Input::Middle(_) => {}
+            // The ring under the fan doesn't react (a hover fan folds after resting on
+            // another bubble).
+            Input::Hover(h) => self.fan_ring_hover(h, fx),
+            Input::Middle(_) => {}
             Input::HoverChoice(h) => self.fan_highlight(h, fx),
             Input::Scroll { coarse, fine } => self.fan_step(-(coarse + fine).signum(), false, fx),
             Input::Key(Key::Tab) => self.fan_step(1, true, fx),
@@ -401,7 +462,17 @@ impl Radial {
                 left: true,
                 target: Target::Outside,
             } => return Fan::Pass(input),
-            // Esc, right click, the centre, a ring bubble (the fan's own too), the pill.
+            // A fan never blocks the ring: a click on another ring bubble folds it and
+            // selects that bubble (owner's choice, 2026-12-07).
+            Input::Click {
+                left: true,
+                target: Target::Item(i),
+            } if self.fan.as_ref().is_some_and(|f| f.item != i) => {
+                self.fan = None;
+                self.emit_fan(fx);
+                return Fan::Pass(input);
+            }
+            // Esc, right click, the centre, the fan's own button, the pill.
             Input::Key(Key::Escape) | Input::Click { .. } => return self.fold(holding, fx),
             // Releasing the held trigger on a fan bubble chooses it; anywhere else the fan
             // stays open for a click.

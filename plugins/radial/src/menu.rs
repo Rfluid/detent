@@ -74,6 +74,9 @@ pub enum ItemAction {
     Fan {
         items: Vec<Item>,
         size: FanSize,
+        /// `open_on = "hover"`: resting the pointer on it for `fan_hover_ms` opens the fan
+        /// too, and resting on another ring bubble folds it.
+        hover: bool,
     },
     /// A value set with the wheel (volume); selecting it pins its gauge.
     Adjust(Adjust),
@@ -194,6 +197,9 @@ pub struct Settings {
     /// Hover time before an adjustable item's dial opens (number, ticks and the pill
     /// naming the output). A click or scroll opens it at once.
     pub dial_ms: u32,
+    /// Hover time before a fan folder with `open_on = "hover"` opens, and on another ring
+    /// bubble before its open fan folds.
+    pub fan_hover_ms: u32,
     pub theme: Theme,
     /// Both palettes, with `colors = { ... }` overrides applied to each.
     pub light: Colors,
@@ -217,6 +223,7 @@ impl Default for Settings {
             labels: Labels::Hover,
             tooltip_ms: 500,
             dial_ms: crate::state::GAUGE_HOVER_MS,
+            fan_hover_ms: crate::state::FAN_HOVER_MS,
             theme: Theme::System,
             light: Colors::LIGHT,
             dark: Colors::DARK,

@@ -28,6 +28,7 @@ const ITEM_KEYS: &[&str] = &[
     "items",
     "layout",
     "fan_size",
+    "open_on",
     "adjust",
     "step",
     "fine_step",
@@ -158,7 +159,7 @@ fn opt_str<'a>(v: &'a Value, k: &str, ctx: &str) -> Result<Option<&'a str>, Stri
         .transpose()
 }
 
-/// `items = [...]` with `layout = "ring"` (default) or `"fan"` (+ `fan_size`).
+/// `items = [...]` with `layout = "ring"` (default) or `"fan"` (+ `fan_size`, `open_on`).
 fn parse_folder(v: &Value, items: &[Value], ctx: &str, depth: usize) -> Result<ItemAction, String> {
     let size = match opt_str(v, "fan_size", ctx)? {
         None => None,
@@ -166,12 +167,20 @@ fn parse_folder(v: &Value, items: &[Value], ctx: &str, depth: usize) -> Result<I
         Some("full") => Some(FanSize::Full),
         Some(other) => return Err(format!("{ctx}: fan_size `{other}`: use small or full")),
     };
+    let hover = match opt_str(v, "open_on", ctx)? {
+        None => None,
+        Some("select") => Some(false),
+        Some("hover") => Some(true),
+        Some(other) => return Err(format!("{ctx}: open_on `{other}`: use select or hover")),
+    };
     match opt_str(v, "layout", ctx)?.unwrap_or("ring") {
         "ring" => {
-            if size.is_some() {
-                return Err(format!(
-                    "{ctx}: `fan_size` only applies to fan folders (layout = \"fan\")"
-                ));
+            for (k, set) in [("fan_size", size.is_some()), ("open_on", hover.is_some())] {
+                if set {
+                    return Err(format!(
+                        "{ctx}: `{k}` only applies to fan folders (layout = \"fan\")"
+                    ));
+                }
             }
             let items = parse_items(items, ctx, MAX_FOLDER_ITEMS, depth + 1)?;
             Ok(ItemAction::Folder(items))
@@ -193,6 +202,7 @@ fn parse_folder(v: &Value, items: &[Value], ctx: &str, depth: usize) -> Result<I
             Ok(ItemAction::Fan {
                 items,
                 size: size.unwrap_or_default(),
+                hover: hover.unwrap_or(false),
             })
         }
         other => Err(format!("{ctx}: layout `{other}`: use ring or fan")),
@@ -204,7 +214,7 @@ fn parse_item(v: &Value, depth: usize) -> Result<Item, String> {
     let named = str_of(v, "label").map(str::to_string);
     let ctx = format!("menu item `{}`", named.as_deref().unwrap_or("?"));
     if v.get("items").is_none() {
-        for k in ["layout", "fan_size"] {
+        for k in ["layout", "fan_size", "open_on"] {
             if v.get(k).is_some() {
                 return Err(format!(
                     "{ctx}: `{k}` only applies to folders (`items = [...]`)"
@@ -341,6 +351,9 @@ impl Settings {
         }
         if let Some(t) = v.get("dial_ms").and_then(Value::as_u64) {
             s.dial_ms = t.min(5000) as u32;
+        }
+        if let Some(t) = v.get("fan_hover_ms").and_then(Value::as_u64) {
+            s.fan_hover_ms = t.min(5000) as u32;
         }
         if let Some(a) = v.get("animation_ms").and_then(Value::as_u64) {
             s.animation_ms = a.min(1000) as u32;
