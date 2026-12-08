@@ -124,6 +124,9 @@ impl MenuView {
         (center, vp): ((f32, f32), (f32, f32)),
         mode: FanMode,
     ) -> Div {
+        // Folding (or closing) always needs the next frame: its first frame has `q` = 1 (t
+        // near 0, eased), and without one the fan stayed drawn until the next input.
+        let folding = !matches!(mode, FanMode::Live);
         let (q, live, chosen) = match mode {
             FanMode::Live => {
                 let opened = *self.fan_opened_at.get_or_insert_with(Instant::now);
@@ -134,7 +137,7 @@ impl MenuView {
             FanMode::Leaving(q) => (q, false, None),
             FanMode::Closing { q, chosen, gone } => (1. - q, false, chosen.map(|j| (j, q, gone))),
         };
-        if q < 1.0 || chosen.is_some() {
+        if q < 1.0 || chosen.is_some() || folding {
             window.request_animation_frame();
         }
         let (ring, bubble) = (self.layout.ring, self.layout.bubble);

@@ -4,8 +4,8 @@
 use std::time::Instant;
 
 use gpui::{
-    Context, Div, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, ScrollEvent, Window,
-    div, prelude::*, px, rgba, svg,
+    Context, Div, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, NavigationDirection,
+    ScrollEvent, Window, div, prelude::*, px, rgba, svg,
 };
 
 use super::MenuView;
@@ -202,7 +202,12 @@ impl MenuView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, _| this.on_key(e)))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| this.on_move(e, cx)));
-        for b in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        for b in [
+            MouseButton::Left,
+            MouseButton::Right,
+            MouseButton::Middle,
+            MouseButton::Navigate(NavigationDirection::Back),
+        ] {
             root = root.on_mouse_down(
                 b,
                 cx.listener(|this, e: &MouseDownEvent, _, _| this.on_down(e)),

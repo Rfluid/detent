@@ -515,6 +515,36 @@ fn folding_a_sprung_fan_ends_the_hold_so_it_stays_folded() {
 }
 
 #[test]
+fn folding_hands_the_pointer_back_to_the_ring() {
+    // opened by a click, the pointer moves to the centre (the ring doesn't follow it under
+    // the fan); folding drops the folder's highlight, so its tooltip goes too
+    for fold in [click(Target::Center), Input::Key(Key::Escape)] {
+        let mut r = open_fan_ring(None);
+        open_media(&mut r);
+        assert!(r.handle(Input::Hover(None)).is_empty());
+        let fx = r.handle(fold.clone());
+        assert_eq!(fan_of(&fx), Some((false, None)), "{fold:?}");
+        assert!(fx.contains(&Effect::Highlight(None)), "{fold:?}: {fx:?}");
+        assert!(r.is_open());
+    }
+    // the pointer resting on another bubble: that one is highlighted
+    let mut r = open_fan_ring(None);
+    open_media(&mut r);
+    r.handle(Input::Hover(Some(3)));
+    let fx = r.handle(Input::Key(Key::Escape));
+    assert!(fx.contains(&Effect::Highlight(Some(3))), "{fx:?}");
+    // opened from the keyboard, the pointer never moved: the highlight stays
+    let mut r = open_fan_ring(None);
+    r.handle(Input::Hover(Some(2)));
+    r.handle(Input::Key(Key::Select));
+    let fx = r.handle(Input::Key(Key::Escape));
+    assert!(
+        !fx.iter().any(|e| matches!(e, Effect::Highlight(_))),
+        "{fx:?}"
+    );
+}
+
+#[test]
 fn select_fans_ignore_resting_on_other_bubbles() {
     let mut r = open_fan_ring(None);
     open_media(&mut r);
