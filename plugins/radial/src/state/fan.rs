@@ -34,6 +34,9 @@ pub(super) struct FanState {
     pub(super) hover: bool,
     /// Under a hover fan: the other ring bubble the pointer rests on (its leave timer runs).
     pub(super) leave_to: Option<usize>,
+    /// The ring bubble under the pointer since the fan opened (`None`: it hasn't moved).
+    /// The ring doesn't follow the pointer under the fan; folding hands this back to it.
+    pub(super) pointer: Option<Option<usize>>,
 }
 
 /// The ring item is a fan folder that opens on hover.
@@ -47,6 +50,13 @@ pub(super) enum Fan {
     Done,
     /// Handled by choosing with the held trigger: the hold is over.
     DoneEndHold,
+    /// Folded (nothing chosen). `end_hold`: the held trigger's hold is over. `pointer`: the
+    /// ring bubble now under the pointer, if it moved while the fan was open (the ring
+    /// highlights it, so the folder's highlight and tooltip don't linger).
+    Folded {
+        end_hold: bool,
+        pointer: Option<Option<usize>>,
+    },
     /// A fan folder's item was chosen: run it and close the ring.
     Run(Item),
     /// Close the ring (the trigger again with nothing highlighted in a fan folder).
@@ -200,6 +210,7 @@ impl Radial {
             full: false,
             hover: false,
             leave_to: None,
+            pointer: None,
         });
         if self.settings.haptic_ticks {
             fx.push(Effect::Haptic(self.settings.tick_waveform));
@@ -234,6 +245,7 @@ impl Radial {
             full: size == FanSize::Full,
             hover,
             leave_to: None,
+            pointer: None,
         });
         self.emit_fan(fx);
     }
@@ -323,9 +335,12 @@ impl Radial {
     /// highlighted). If the trigger is still held, the hold ends too: releasing it later
     /// over the folder's button must not select it again (that reopened the fan).
     fn fold(&mut self, holding: bool, fx: &mut Vec<Effect>) -> Fan {
-        self.fan = None;
+        let pointer = self.fan.take().and_then(|f| f.pointer);
         self.emit_fan(fx);
-        if holding { Fan::DoneEndHold } else { Fan::Done }
+        Fan::Folded {
+            end_hold: holding,
+            pointer,
+        }
     }
 
     fn fan_highlight(&mut self, h: Option<usize>, fx: &mut Vec<Effect>) {
@@ -443,7 +458,12 @@ impl Radial {
         match input {
             // The ring under the fan doesn't react (a hover fan folds after resting on
             // another bubble).
-            Input::Hover(h) => self.fan_ring_hover(h, fx),
+            Input::Hover(h) => {
+                if let Some(f) = &mut self.fan {
+                    f.pointer = Some(h);
+                }
+                self.fan_ring_hover(h, fx);
+            }
             Input::Middle(_) => {}
             Input::HoverChoice(h) => self.fan_highlight(h, fx),
             Input::Scroll { coarse, fine } => self.fan_step(-(coarse + fine).signum(), false, fx),

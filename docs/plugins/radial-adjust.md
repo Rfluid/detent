@@ -1,7 +1,7 @@
 ---
 title: "Native plugin: radial, adjustable items"
 status: current
-version: 0.1.1
+version: 0.1.2
 last_updated: 2026-12-07
 last_verified: 2026-12-07
 source_refs: ["plugins/radial/src/state/gauge.rs", "plugins/radial/src/state/fan.rs", "plugins/radial/src/view/dial.rs", "plugins/radial/src/view/fan.rs", "plugins/radial/src/replies.rs", "plugins/kde/src/dbus.rs"]
@@ -75,7 +75,7 @@ hovered output's raw name and level. The dial's pill keeps the short name (owner
 | hover a fan bubble / wheel / Tab, Shift+Tab | highlight it (haptic tick); the wheel stops at the ends, Tab wraps; the first step starts at the current output |
 | click it, Enter, release the held trigger on it, press the trigger again | switch to it (select haptic): the fan folds, the dial shows the new output's level at once and its reply corrects it; the ring stays open |
 | the current output | just folds the fan |
-| Esc, right click, the centre ←, the volume's own bubble, the pill | fold the fan, nothing changes |
+| Esc, right click, the mouse's Back button, the centre ←, the volume's own bubble, the pill | fold the fan, nothing changes |
 | click another ring bubble | fold the fan and select that bubble (a fan never blocks the ring; radial.md, "Fan folders") |
 | click outside everything | close the ring |
 

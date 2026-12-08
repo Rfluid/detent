@@ -1,7 +1,7 @@
 ---
 title: "Native plugin: radial"
 status: current
-version: 0.10.0
+version: 0.10.1
 last_updated: 2026-12-07
 last_verified: 2026-12-07
 source_refs: ["plugins/radial/", "plugins/kde/src/dbus.rs", "bins/detentd/src/bus.rs", "bins/detentd/src/bus/", "crates/engine/src/engine.rs", "crates/engine/src/engine/", "crates/config/src/native.rs", "config/detent.example.toml"]
@@ -71,7 +71,7 @@ What the user does (both styles work at once; there is no mode setting):
 | left click a bubble | select it (haptic); an action runs and the ring closes, a folder opens |
 | hold the thumb panel, move, release on a bubble | select it; released anywhere else, the ring stays open for a click |
 | press the thumb panel again | select the highlighted bubble, or close if none |
-| Esc, right click, click the centre (× / ←) | inside a folder: back to the main ring; at the top: close |
+| Esc, right click, the mouse's Back button, click the centre (× / ←) | with a fan open: fold it; inside a folder: back to the main ring; at the top: close |
 | click outside the ring | close |
 | Tab / Shift+Tab | highlight the next bubble clockwise / anticlockwise |
 | Enter / Space | select the highlighted bubble |
@@ -79,7 +79,9 @@ What the user does (both styles work at once; there is no mode setting):
 | on a fan folder | select it (click, Enter, trigger again, release the held trigger on it): its fan opens; holding the trigger, rest on it 250 ms: the fan springs open and the hold continues into it; with `open_on = "hover"`, resting the pointer on it opens it too; see "Fan folders" |
 
 Logitech's pages don't say what clicking outside, right clicking or pressing the panel again
-do; Detent closes (outside) and treats right click like Esc, the usual popup behaviour.
+do; Detent closes (outside) and treats right click like Esc, the usual popup behaviour. The
+mouse's Back button (side button) works like Esc too, as it does in browsers and file
+managers (unless a binding diverts it, the ring receives it like any other button).
 
 Selecting a **folder** replaces the ring with the folder's items; the centre then shows ←. A
 folder always continues click-to-select (the thumb lease is dropped when it opens).
@@ -273,7 +275,7 @@ Decisions (2026-12-01):
 |---|---|
 | hover a fan bubble / wheel / Tab, Shift+Tab | highlight it (tick); the wheel stops at the ends, Tab wraps; the first Tab takes the first item, Shift+Tab the last |
 | click it, Enter / Space, release the held trigger on it, press the trigger again | run it and close the ring, like a ring item |
-| Esc, right click, the centre ←, the folder's own button | fold the fan; nothing runs; a hold still going ends (releasing it later over the button doesn't reopen the fan) |
+| Esc, right click, the mouse's Back button, the centre ←, the folder's own button | fold the fan; nothing runs; a hold still going ends (releasing it later over the button doesn't reopen the fan) |
 | click another ring bubble | fold the fan and select that bubble (it runs, opens, or pins) |
 | the trigger again with nothing highlighted, a click outside everything | close the ring |
 | hover the ring, middle click | nothing (the ring doesn't react under a fan) |

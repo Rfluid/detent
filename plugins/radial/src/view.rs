@@ -46,8 +46,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
-    ScrollDelta, ScrollEvent,
+    Context, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    NavigationDirection, Pixels, Point, ScrollDelta, ScrollEvent,
 };
 
 use crate::geometry::{Hit, hit};
@@ -293,6 +293,11 @@ impl MenuView {
                 target,
             }),
             MouseButton::Middle => (self.emit)(Input::Middle(target)),
+            // The mouse's Back button goes back, like Esc: folds an open fan, leaves a
+            // folder, closes the ring at the top level.
+            MouseButton::Navigate(NavigationDirection::Back) => {
+                (self.emit)(Input::Key(Key::Escape));
+            }
             _ => {}
         }
     }

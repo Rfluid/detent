@@ -6,8 +6,9 @@
 //!   highlighted (haptic tick); clicking it selects.
 //! - Both opening styles work at once, as on the Actions Ring: press-and-release the
 //!   trigger, then click a bubble; or hold the trigger and release it on a bubble.
-//! - Esc / right click: back out of a folder, else close. Click on the centre: same. Click
-//!   outside the ring: close. Tab / Shift+Tab rotate the highlight, Enter / Space select.
+//! - Esc / right click / the mouse's Back button (the view sends it as Esc): fold an open
+//!   fan, else back out of a folder, else close. Click on the centre: same. Click outside
+//!   the ring: close. Tab / Shift+Tab rotate the highlight, Enter / Space select.
 //! - An adjustable item (`adjust = "kde.volume"`) shows a gauge after a short hover; the
 //!   wheel (coarse) and thumbwheel (fine) change its value, middle click mutes, selecting it
 //!   pins the gauge (the wheel then works anywhere) instead of running anything.

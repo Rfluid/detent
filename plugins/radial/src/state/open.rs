@@ -9,8 +9,11 @@ use crate::menu::{Item, ItemAction};
 enum Pre {
     /// Handled; the ring stays as it is.
     Keep,
-    /// Handled with the held trigger: the hold is over.
-    EndHold,
+    /// The fan folded, or a fan choice ended the held trigger's hold (see `Fan::Folded`).
+    Folded {
+        end_hold: bool,
+        pointer: Option<Option<usize>>,
+    },
     /// Select this item (the pill of a gauge with nothing to switch to).
     Select(usize),
     /// A fan folder's item was chosen: run it, close the ring.
@@ -46,11 +49,13 @@ impl Radial {
         let ring = stack.last().map_or(&[][..], Vec::as_slice);
         let input = match self.adjustable(input, hl, (holding, on_trigger), ring, fx) {
             Pre::Keep => return keep(stack, hl, holding, leased, control),
-            Pre::EndHold => {
-                if leased {
+            Pre::Folded { end_hold, pointer } => {
+                let (hold, lease) = (holding && !end_hold, leased && !end_hold);
+                if leased && !lease {
                     fx.push(Effect::ReleaseLease);
                 }
-                return keep(stack, hl, false, false, control);
+                let hl = self.after_fold(hl, pointer, hold, &stack, fx);
+                return keep(stack, hl, hold, lease, control);
             }
             Pre::Select(i) => return self.select(i, stack, leased, control, fx),
             Pre::Run(item) => return self.run(&item.action, leased, fx),
@@ -166,7 +171,14 @@ impl Radial {
         let input = if self.fan_open() {
             match self.fan_input(input, holding, on_trigger, fx) {
                 Fan::Done => return Pre::Keep,
-                Fan::DoneEndHold => return Pre::EndHold,
+                // The hold is over; the highlight stays.
+                Fan::DoneEndHold => {
+                    return Pre::Folded {
+                        end_hold: true,
+                        pointer: None,
+                    };
+                }
+                Fan::Folded { end_hold, pointer } => return Pre::Folded { end_hold, pointer },
                 Fan::Run(item) => return Pre::Run(item),
                 Fan::Close => return Pre::Close,
                 Fan::Pass(i) => i,
@@ -217,6 +229,28 @@ impl Radial {
             other => return Err(other),
         }
         Ok(())
+    }
+
+    /// The fan folded. The ring didn't follow the pointer under it: catch up, so the
+    /// folder's highlight (and its tooltip) go when the pointer has left it. Returns the
+    /// ring's highlight.
+    fn after_fold(
+        &mut self,
+        hl: Option<usize>,
+        pointer: Option<Option<usize>>,
+        holding: bool,
+        stack: &[Vec<Item>],
+        fx: &mut Vec<Effect>,
+    ) -> Option<usize> {
+        match pointer {
+            Some(h) if !self.pinned() => {
+                let n = stack.last().map_or(0, Vec::len);
+                let h = h.filter(|i| *i < n);
+                self.move_highlight(hl, h, (holding, true), stack, fx);
+                h
+            }
+            _ => hl,
+        }
     }
 
     /// The highlight moves from `old` to `new` (hover, `by_pointer`, or Tab): tick, the
